@@ -1,0 +1,695 @@
+[
+    {
+        "name": "4AD",
+        "url": "https://music.apple.com/cn/label/1543812122",
+        "curator_id": "1027145460",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features20/v4/76/2d/6f/762d6f8e-99b6-217d-b2ba-c0d013ac33ae/pr_source.png/300x300bb.jpg"
+    },
+    {
+        "name": "Berlin Classics",
+        "url": "https://music.apple.com/cn/label/1544003169",
+        "curator_id": "1027145460",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features124/v4/c6/68/10/c66810f1-6c41-1edd-81a3-1ac44b730a44/QkwtTVMtV1ctQmVybGluX0NsYXNzaWNzLUFEQU1fSUQ9MTU0NDAwMzE2OS5wbmc.png/300x300bb.jpg"
+    },
+    {
+        "name": "Alpha Classics",
+        "url": "https://music.apple.com/cn/label/1615992065",
+        "curator_id": "1185689331",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features126/v4/71/23/c8/7123c8e8-1b70-f6d5-d8a5-b86c084946da/01e97453-a915-4beb-908c-7c5fa0229321.png/300x300bb.jpg"
+    },
+    {
+        "name": "Naïve Classique",
+        "url": "https://music.apple.com/cn/label/1546658187",
+        "curator_id": "1185689331",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features124/v4/af/0d/b9/af0db9d7-67bb-c07a-cc8d-040373fa9dc0/QkwtTVMtV1ctTmFpzIh2ZV9DbGFzc2lxdWUtQURBTV9JRD0xNTQ2NjU4MTg3LnBuZw.png/300x300bb.jpg"
+    },
+    {
+        "name": "Cedille Records",
+        "url": "https://music.apple.com/cn/label/1546656762",
+        "curator_id": "1185689331",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features124/v4/d9/9e/57/d99e57f6-daf4-b8b5-72fc-30eb64b6ff7e/QkwtTVMtV1ctQ2VkaWxsZV9SZWNvcmRzLUFEQU1fSUQ9MTU0NjY1Njc2Mi5wbmc.png/300x300bb.jpg"
+    },
+    {
+        "name": "Anjunabeats",
+        "url": "https://music.apple.com/cn/label/1543986330",
+        "curator_id": "1072406874",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features122/v4/fc/9a/9c/fc9a9c57-5c89-d15b-e43b-75119cb6cd87/pr_source.png/300x300bb.jpg"
+    },
+    {
+        "name": "Anti-",
+        "url": "https://music.apple.com/cn/label/1546384308",
+        "curator_id": "1064710456",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features49/v4/5c/7f/a9/5c7fa99e-ae37-4d83-9008-5a820a8d34c3/pr_source.png/300x300bb.jpg"
+    },
+    {
+        "name": "Armada Music",
+        "url": "https://music.apple.com/cn/label/1551396546",
+        "curator_id": "1051929246",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features114/v4/22/7a/c8/227ac8e4-dfa1-1896-6323-fb589ae73efb/pr_source.png/300x300bb.jpg"
+    },
+    {
+        "name": "Met Opera",
+        "url": "https://music.apple.com/cn/label/1546383979",
+        "curator_id": "1051929246",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features124/v4/d5/46/d1/d546d17c-762c-2b71-f69e-c4bb2a81a764/QkwtTVMtV1ctTE1ldF9PcGVyYS1BREFNX0lEPTE1NDYzODM5NzkucG5n.png/300x300bb.jpg"
+    },
+    {
+        "name": "BIS Records",
+        "url": "https://music.apple.com/cn/label/1546656327",
+        "curator_id": "1531384491",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features114/v4/bb/8d/46/bb8d46a2-d4b7-989a-3973-345680fd4c88/pr_source.png/300x300bb.jpg"
+    },
+    {
+        "name": "Blue Note Records",
+        "url": "https://music.apple.com/cn/label/1556734421",
+        "curator_id": "1089330276",
+        "description": "现代爵士乐知名厂牌，众多一流大师的聚集之地，感受他们作品的迷人风采。",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features62/v4/fe/9a/13/fe9a1378-a3d0-2355-e018-3264cf518b90/pr_source.png/300x300bb.jpg"
+    },
+    {
+        "name": "Challenge Records",
+        "url": "https://music.apple.com/cn/label/1548064715",
+        "curator_id": "1171183124",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features71/v4/57/17/bf/5717bfc0-7bb4-bdd3-7d87-ffae5d72083c/pr_source.png/300x300bb.jpg"
+    },
+    {
+        "name": "Deutsche Grammophon",
+        "url": "https://music.apple.com/cn/label/1556727616",
+        "curator_id": "1099882563",
+        "description": "德意志唱片公司成立于 1898 年，一直坚持以最顶尖的录音技术，呈现最经典的古典音乐。百年以来，众多在乐坛举足轻重的古典演奏巨匠都曾与之合作：阿巴多、阿格里齐、巴伦博伊姆、伯恩斯坦、布列兹、多明哥、杜达梅尔、吉列尔斯、霍洛维兹、卡拉扬、克莱伯、穆特、奈瑞贝科、沙隆尼、齐默尔曼……打开 DG 黄标的精选歌单，陶醉在过去与现在录制的传奇般的古典音乐中。",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features124/v4/27/ec/cf/27eccf6f-68ee-8fb9-afd4-0b8f436cdeac/QkwtTVMtV1ctRGV1dHNjaGVfR3JhbW1vcGhvbi1BREFNX0lEPTE1NTY3Mjc2MTYucG5n.png/300x300bb.jpg"
+    },
+    {
+        "name": "Epitaph Records",
+        "url": "https://music.apple.com/cn/label/1543976364",
+        "curator_id": "1064711534",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features69/v4/09/96/bd/0996bd79-e0d1-91af-14fa-5c04a532acbb/pr_source.png/300x300bb.jpg"
+    },
+    {
+        "name": "Mirare",
+        "url": "https://music.apple.com/cn/label/1549329370",
+        "curator_id": "1064711534",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features124/v4/e7/38/57/e73857ed-103a-86a0-37a6-caef9f6fc7de/QkwtTVMtV1ctbWlyYXJlLUFEQU1fSUQ9MTU0OTMyOTM3MC5wbmc.png/300x300bb.jpg"
+    },
+    {
+        "name": "ORCHID CLASSICS",
+        "url": "https://music.apple.com/cn/label/1546656319",
+        "curator_id": "1064711534",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features114/v4/18/0c/1c/180c1c02-715c-f9b3-bfa8-bb507176e0f9/QkwtTVMtV1ctT1JDSElEX0NMQVNTSUNTLUFEQU1fSUQ9MTU0NjY1NjMxOS5wbmc.png/300x300bb.jpg"
+    },
+    {
+        "name": "Fat Possum Records",
+        "url": "https://music.apple.com/cn/label/1544001806",
+        "curator_id": "1088983842",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features18/v4/c0/b2/53/c0b253ef-be42-c9eb-4683-41f873f0e1f1/pr_source.png/300x300bb.jpg"
+    },
+    {
+        "name": "Harmonia Mundi",
+        "url": "https://music.apple.com/cn/label/1548562160",
+        "curator_id": "1102505305",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features30/v4/a3/fc/d5/a3fcd595-b42d-ae54-e583-2506f81fc657/pr_source.png/300x300bb.jpg"
+    },
+    {
+        "name": "K Records",
+        "url": "https://music.apple.com/cn/label/1546658703",
+        "curator_id": "1090971585",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features114/v4/66/c0/6c/66c06cb7-b1c4-f246-c038-b7463a02834d/QkwtTVMtV1ctIUs3X0NvbGxlY3RpdmUucG5n.png/300x300bb.jpg"
+    },
+    {
+        "name": "[PIAS]",
+        "url": "https://music.apple.com/cn/label/1548574109",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features124/v4/34/e7/5d/34e75d70-56b2-5b1d-f86d-73c9c1d6a4b1/QkwtTVMtV1ctcGlhcy1BREFNX0lEPTE1NDg1NzQxMDkucG5n.png/300x300bb.jpg"
+    },
+    {
+        "name": "City Slang",
+        "url": "https://music.apple.com/cn/label/1544103691",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features112/v4/51/cf/67/51cf6772-01c4-7d04-035a-7e95a680b25b/c9b0b47e-c829-442e-80bf-ed44e9ef28f8.png/300x300bb.jpg"
+    },
+    {
+        "name": "Kitsune",
+        "url": "https://music.apple.com/cn/label/1546121984",
+        "curator_id": "1094854155",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features113/v4/14/83/0f/14830fff-c874-db37-bb1f-0a55323f1e57/pr_source.png/300x300bb.jpg"
+    },
+    {
+        "name": "Linn Records",
+        "url": "https://music.apple.com/cn/label/1622438707",
+        "curator_id": "1441022032",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features118/v4/f7/bf/a2/f7bfa207-2086-7b44-f4f3-12926b81e842/pr_source.png/300x300bb.jpg"
+    },
+    {
+        "name": "EMPIRE",
+        "url": "https://music.apple.com/cn/label/1546121582",
+        "curator_id": "1441022032",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features116/v4/1e/fa/f9/1efaf9fe-c72c-71a8-efb4-e6278876e48e/22ef0a11-4bd4-4c35-ab12-1b9c6f676fc5.png/300x300bb.jpg"
+    },
+    {
+        "name": "Platoon",
+        "url": "https://music.apple.com/cn/label/1669802767",
+        "curator_id": "1441022032",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features116/v4/b6/00/2f/b6002f79-9184-2389-79e8-9acd288f4409/aa2a9331-19aa-4923-b378-096d0db9f1f4.png/300x300bb.jpg"
+    },
+    {
+        "name": "Domino Recording Co.",
+        "url": "https://music.apple.com/cn/label/1543792640",
+        "curator_id": "1441022032",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features124/v4/be/bd/b6/bebdb6cd-156f-dba3-88b8-33d8b2e5d73b/QkwtTVMtV1ctRE9NSU5PX1JFQ09SRElOR0NPTFRELUFEQU1fSUQ9MTU0Mzc5MjY0MC5wbmc.png/300x300bb.jpg"
+    },
+    {
+        "name": "Matador Records",
+        "url": "https://music.apple.com/cn/label/1543970670",
+        "curator_id": "1028640266",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features71/v4/e7/49/4e/e7494eef-9504-e2d2-452a-929aad4afb92/pr_source.png/300x300bb.jpg"
+    },
+    {
+        "name": "Metal Blade Records",
+        "url": "https://music.apple.com/cn/label/1546657741",
+        "curator_id": "1168776372",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features71/v4/35/7d/26/357d2654-5b1e-c1b8-6fa4-58697e9edd5d/pr_source.png/300x300bb.jpg"
+    },
+    {
+        "name": "Ministry Of Sound",
+        "url": "https://music.apple.com/cn/label/1561659844",
+        "curator_id": "1231985718",
+        "description": "Apple Music 独家呈献 Ministry of Sound 导赏歌单与每月 Ministry Mix，动听旋律不间断，伴你度过每个音乐之夜。",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features113/v4/ab/16/2a/ab162ae8-638f-112d-bdc2-74959bc4bc50/pr_source.png/300x300bb.jpg"
+    },
+    {
+        "name": "Ninja Tune",
+        "url": "https://music.apple.com/cn/label/1543990853",
+        "curator_id": "1072406453",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features118/v4/94/82/90/94829040-aae1-a34c-e71d-3069f269b3df/pr_source.png/300x300bb.jpg"
+    },
+    {
+        "name": "Nuclear Blast",
+        "url": "https://music.apple.com/cn/label/1543999204",
+        "curator_id": "1069951210",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features41/v4/a3/99/e1/a399e156-5d43-377a-73cf-41c0edc4e11f/pr_source.png/300x300bb.jpg"
+    },
+    {
+        "name": "OVO Sound",
+        "url": "https://music.apple.com/cn/label/1615832449",
+        "curator_id": "1775274686",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features/v4/55/a0/53/55a05352-5fdf-a659-077e-9e7a24eb6eeb/3824e83c-050f-4092-8d13-ad1230e6c181.png/300x300bb.jpg"
+    },
+    {
+        "name": "PENTATONE",
+        "url": "https://music.apple.com/cn/label/1546657065",
+        "curator_id": "1176303183",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features115/v4/bb/de/23/bbde23d4-b9ca-7434-3620-b99bc314a97b/pr_source.png/300x300bb.jpg"
+    },
+    {
+        "name": "PMR Records",
+        "url": "https://music.apple.com/cn/label/1622438872",
+        "curator_id": "1198267188",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features111/v4/f6/54/24/f65424b1-3622-3c91-a79a-9a2bd13c35e8/pr_source.png/300x300bb.jpg"
+    },
+    {
+        "name": "Rock Records",
+        "url": "https://music.apple.com/cn/label/1544198956",
+        "curator_id": "1610253792",
+        "description": "音乐、梦想、勇气、感动！\n跨越40年，华人流行音乐史上最重要的唱片公司！\n炉火纯青、海枯石烂，不朽经典、唯有滚石！\n听到「滚石」，你想起哪些歌？你想起什么人？\n是否回想起某一年的青涩恋曲？\n是否不时哼唱起最爱的某几句？\n回味每一首经典在我们生命里曾经留下的深刻痕迹，\n也带我们找回对音乐最纯粹美好的感动。\n\n每个人的心中都有一首「滚石的歌」。",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features116/v4/eb/c9/68/ebc968e3-85b0-6260-b4a2-c18a434a06ad/pr_source.png/300x300bb.jpg"
+    },
+    {
+        "name": "Signum Classics",
+        "url": "https://music.apple.com/cn/label/1548061759",
+        "curator_id": "1313430597",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features118/v4/f1/38/38/f1383830-38dc-7ce8-8065-8ae62a8d2000/pr_source.png/300x300bb.jpg"
+    },
+    {
+        "name": "Sony Classical",
+        "url": "https://music.apple.com/cn/label/1590430718",
+        "curator_id": "1478755792",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features123/v4/ba/78/f0/ba78f019-1db0-4d4b-3a6a-155eed615885/pr_source.png/300x300bb.jpg"
+    },
+    {
+        "name": "Sub Pop",
+        "url": "https://music.apple.com/cn/label/1544001416",
+        "curator_id": "1078689282",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features60/v4/e2/5c/c9/e25cc9c7-2415-8cb0-9cbc-28c2b90d26ca/pr_source.png/300x300bb.jpg"
+    },
+    {
+        "name": "Quality Control",
+        "url": "https://music.apple.com/cn/label/1553983832",
+        "curator_id": "1078689282",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features114/v4/66/29/18/662918bc-72bd-8f69-ef91-341358ba4e81/QkwtTVMtV1ctUXVhbGl0eV9Db250cm9sLUFEQU1fSUQ9MTU1Mzk4MzgzMi5wbmc.png/300x300bb.jpg"
+    },
+    {
+        "name": "88rising",
+        "url": "https://music.apple.com/cn/label/1549050092",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features115/v4/89/2d/6a/892d6ade-ffd5-d841-b4b9-e03a3d5806ba/QkwtTVMtV1ctODgucG5n.png/300x300bb.jpg"
+    },
+    {
+        "name": "Thirty Tigers",
+        "url": "https://music.apple.com/cn/label/1556734979",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features114/v4/eb/03/c5/eb03c589-3ea0-eec6-d0bf-2c1662a811d0/QkwtTVMtV1ctVGhpcnR5X1RpZ2Vycy1BREFNX0lEPTE1NTY3MzQ5NzkucG5n.png/300x300bb.jpg"
+    },
+    {
+        "name": "Last Gang Records",
+        "url": "https://music.apple.com/cn/label/1543976324",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features124/v4/e7/70/48/e77048e9-0266-ef98-7b0a-2881d9805098/QkwtTVMtV1ctTGFzdF9HYW5nX1JlY29yZHMtQURBTV9JRD0xNTQzOTc2MzI0LnBuZw.png/300x300bb.jpg"
+    },
+    {
+        "name": "A&M Records",
+        "url": "https://music.apple.com/cn/label/1564789854",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features125/v4/d0/fe/08/d0fe0878-eb65-61e2-d930-74603454d5ad/QkwtTVMtV1ctQmVkcm9jay5wbmc.png/300x300bb.jpg"
+    },
+    {
+        "name": "ADA",
+        "url": "https://music.apple.com/cn/label/1549249597",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features114/v4/e6/d7/c5/e6d7c575-2a8c-7040-c6a5-4bf2e5fb9900/QkwtTVMtV1ctQURBX011emlrLUFEQU1fSUQ9MTU0OTI0OTU5Ny5wbmc.png/300x300bb.jpg"
+    },
+    {
+        "name": "Alia Vox",
+        "url": "https://music.apple.com/cn/label/1550373408",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features124/v4/5b/a7/91/5ba791ad-91ce-6f4a-c37e-0628e71b06c1/QkwtTVMtV1ctQWxpYV9Wb3gtQURBTV9JRD0xNTUwMzczNDA4LnBuZw.png/300x300bb.jpg"
+    },
+    {
+        "name": "AOMG",
+        "url": "https://music.apple.com/cn/label/1556918779",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features124/v4/a7/2d/60/a72d6048-679f-c5c0-28fc-ca1532294e57/QkwtTVMtV1ctQU9NRy1BREFNX0lEPTE1NTY5MTg3NzkucG5n.png/300x300bb.jpg"
+    },
+    {
+        "name": "ATO Records",
+        "url": "https://music.apple.com/cn/label/1552956206",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features114/v4/ed/2a/ca/ed2acab2-2d90-a16d-7ca0-c82ccf6f0aae/QkwtTVMtV1ctQVRPX1JlY29yZHMtQURBTV9JRD0xNTUyOTU2MjA2LnBuZw.png/300x300bb.jpg"
+    },
+    {
+        "name": "Avex Inc.",
+        "url": "https://music.apple.com/cn/label/1547700134",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features124/v4/ad/b7/81/adb781fc-4b36-4572-cef0-46a7ed8c53af/QkwtTVMtV1ctQXZleC1BREFNX0lEPTE1NDc3MDAxMzQucG5n.png/300x300bb.jpg"
+    },
+    {
+        "name": "B'in Music",
+        "url": "https://music.apple.com/cn/label/1547718547",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features124/v4/25/61/b0/2561b05e-2f6b-30bd-98d9-c63ec3915173/QkwtTVMtV1ct55u45L-h6Z-z5qiCLUFEQU1fSUQ9MTU0NzcxODU0Ny5wbmc.png/300x300bb.jpg"
+    },
+    {
+        "name": "Beggars Banquet",
+        "url": "https://music.apple.com/cn/label/1543967079",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features124/v4/9d/ed/d7/9dedd738-5d5b-3b90-543f-66757d9a724e/QkwtTVMtV1ctQmVnZ2Fyc19CYW5xdWV0X1JlY29yZHMtQURBTV9JRD0xNTQzOTY3MDc5LnBuZw.png/300x300bb.jpg"
+    },
+    {
+        "name": "Big Machine Label Group",
+        "url": "https://music.apple.com/cn/label/1552967199",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features114/v4/7c/0a/f1/7c0af162-a8d5-abb8-20d1-43c75c64a713/QkwtTVMtV1ctQmlnX01hY2hpbmVfUmVjb3Jkcy1BREFNX0lEPTE1NTI5NjcxOTkucG5n.png/300x300bb.jpg"
+    },
+    {
+        "name": "BR-Klassik",
+        "url": "https://music.apple.com/cn/label/1546657306",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features114/v4/bc/30/4b/bc304b93-7fd7-2b50-b220-99b34cf7fe08/QkwtTVMtV1ctQlJfS2xhc3Npay1BREFNX0lEPTE1NDY2NTczMDYucG5n.png/300x300bb.jpg"
+    },
+    {
+        "name": "Brainfeeder",
+        "url": "https://music.apple.com/cn/label/1543985325",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features114/v4/b1/99/a9/b199a98d-84c7-edff-11f6-cc77e23fae3a/QkwtTVMtV1ctTGFiZWxfTmFtZS1BREFNX0lEPTE1NDM5ODUzMjUucG5n.png/300x300bb.jpg"
+    },
+    {
+        "name": "Capitol Christian Music Group",
+        "url": "https://music.apple.com/cn/label/1600531777",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features112/v4/e7/7e/d4/e77ed4de-f5ce-7ef3-ec90-4f53fe342249/QkwtTVMtV1ctQ2FwaXRhbF9DaHJpc3RpYW5fTXVzaWNfR3JvdXAtQURBTV9JRD0xNjAwNTMxNzc3LnBuZw.png/300x300bb.jpg"
+    },
+    {
+        "name": "Capitol Music Group",
+        "url": "https://music.apple.com/cn/label/1600531777",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features112/v4/e7/7e/d4/e77ed4de-f5ce-7ef3-ec90-4f53fe342249/QkwtTVMtV1ctQ2FwaXRhbF9DaHJpc3RpYW5fTXVzaWNfR3JvdXAtQURBTV9JRD0xNjAwNTMxNzc3LnBuZw.png/300x300bb.jpg"
+    },
+    {
+        "name": "Capitol Records",
+        "url": "https://music.apple.com/cn/label/1556912892",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features114/v4/e7/51/b3/e751b340-7e06-d4e7-9a47-985bc840016a/QkwtTVMtV1ctQ2FwaXRvbF9SZWNvcmRzLUFEQU1fSUQ9MTU1NjkxMjg5Mi5wbmc.png/300x300bb.jpg"
+    },
+    {
+        "name": "Capriccio",
+        "url": "https://music.apple.com/cn/label/1615832805",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features122/v4/40/f0/6d/40f06d34-9130-d14b-3728-6fafe49b36e8/572236f2-d34a-42d3-b9a0-345ce0b15939.png/300x300bb.jpg"
+    },
+    {
+        "name": "Cash Money Records",
+        "url": "https://music.apple.com/cn/label/1556910899",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features114/v4/58/d0/70/58d070ba-7c62-9992-ef94-e5d2ffa1286f/QkwtTVMtV1ctQ2FzaF9Nb25leS1BREFNX0lEPTE1NTY5MTA4OTkucG5n.png/300x300bb.jpg"
+    },
+    {
+        "name": "Century Media Records",
+        "url": "https://music.apple.com/cn/label/1548342332",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features114/v4/ce/fb/2f/cefb2fbd-0d70-4d86-edbe-9654a5611e7e/QkwtTVMtV1ctQ2VudHVyeV9NZWRpYV9SZWNvcmRzLUFEQU1fSUQ9IyMjIyMjIyMjIyMucG5n.png/300x300bb.jpg"
+    },
+    {
+        "name": "Cinematic Music Group",
+        "url": "https://music.apple.com/cn/label/1556908633",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features114/v4/82/3d/67/823d671e-9ced-8e89-2bf9-243ad87b9c01/QkwtTVMtV1ctQ2luZW1hdGljX011c2ljX0dyb3VwLUFEQU1fSUQ9MTU1NjkwODYzMy5wbmc.png/300x300bb.jpg"
+    },
+    {
+        "name": "Control Records",
+        "url": "https://music.apple.com/cn/label/1562706642",
+        "curator_id": "1896966647",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features114/v4/44/dc/b7/44dcb7e1-751a-f5d5-6a9a-d133444ba577/QkwtTVMtV1ctY3NyLUFEQU1fSUQ9MTU2MjcwNjY0Mi5wbmc.png/300x300bb.jpg"
+    },
+    {
+        "name": "Coro",
+        "url": "https://music.apple.com/cn/label/1548064474",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features114/v4/84/53/f9/8453f906-164c-55a6-b6be-bf67a93d6627/QkwtTVMtV1ctQ09STy1BREFNX0lEPTE1NDgwNjQ0NzQucG5n.png/300x300bb.jpg"
+    },
+    {
+        "name": "Dead Oceans",
+        "url": "https://music.apple.com/cn/label/1543974327",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features211/v4/a7/f1/5b/a7f15b6e-e0d6-c4b4-a38a-4fd0f726c11a/15fc4bf4-6d2b-47c7-9b3f-8b0a04e90168.png/300x300bb.jpg"
+    },
+    {
+        "name": "Death Row Records",
+        "url": "https://music.apple.com/cn/label/1543977431",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features124/v4/48/c9/a8/48c9a8a1-3485-1316-c6de-33cdaf8f4630/QkwtTVMtV1ctRGVhdGhfUm93LUFEQU1fSUQ9MTU0Mzk3NzQzMS5wbmc.png/300x300bb.jpg"
+    },
+    {
+        "name": "Deathwish Inc.",
+        "url": "https://music.apple.com/cn/label/1576538542",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features125/v4/7b/8d/4a/7b8d4a9b-d913-298c-dedd-61bede91a26a/QkwtTVMtV1ctZGVhdGh3aXNoLUFEQU1fSUQ9MTU3NjUzODU0Mi5wbmc.png/300x300bb.jpg"
+    },
+    {
+        "name": "Def Jam Recordings",
+        "url": "https://music.apple.com/cn/label/1556733255",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features124/v4/6e/99/6a/6e996a0b-39d1-8766-6bc3-c1c3bee5c649/QkwtTVMtV1ctRGVmSmFtLnBuZw.png/300x300bb.jpg"
+    },
+    {
+        "name": "Defected Records",
+        "url": "https://music.apple.com/cn/label/1544006497",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features114/v4/85/2a/ff/852affab-3c47-270c-587c-8c44ab54b52f/QkwtTVMtV1ctRGVmZWN0ZWQtQURBTV9JRD0xNTQ0MDA2NDk3LnBuZw.png/300x300bb.jpg"
+    },
+    {
+        "name": "Delos Productions",
+        "url": "https://music.apple.com/cn/label/1650853020",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features112/v4/0b/fa/20/0bfa20d0-7bfc-325e-d711-222a26070918/0bf77192-76ca-4e95-beab-d989d82c8ac3.png/300x300bb.jpg"
+    },
+    {
+        "name": "Dim Mak Records",
+        "url": "https://music.apple.com/cn/label/1544000429",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features122/v4/4d/db/b4/4ddbb44d-ffe2-132c-d23d-ed6c6e1e5e45/ed53effd-1298-4638-a651-e133301511f7.png/300x300bb.jpg"
+    },
+    {
+        "name": "Dirtybird",
+        "url": "https://music.apple.com/cn/label/1895870565",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features221/v4/26/e4/8d/26e48da2-3c1c-6012-1247-6cea6ae69054/e8b7c143-cfeb-439d-95f7-d90db3ad05b3.png/300x300bb.jpg"
+    },
+    {
+        "name": "Drumcode",
+        "url": "https://music.apple.com/cn/label/1552969637",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features124/v4/55/9f/f7/559ff7d9-3505-ae1c-1859-120a7c2248c7/QkwtTVMtV1ctRHJ1bWNvZGUtQURBTV9JRD0xNTUyOTY5NjM3LnBuZw.png/300x300bb.jpg"
+    },
+    {
+        "name": "Dualtone",
+        "url": "https://music.apple.com/cn/label/1556907688",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features124/v4/41/30/8a/41308ac0-2fd2-5960-daec-6209a8fcbf6b/QkwtTVMtV1ctRHVhbHRvbmUtQURBTV9JRD0xNTU2OTA3Njg4LnBuZw.png/300x300bb.jpg"
+    },
+    {
+        "name": "ECM Records",
+        "url": "https://music.apple.com/cn/label/1554356652",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features124/v4/a5/f9/23/a5f923e8-d402-75b3-707d-cebb28915136/QkwtTVMtV1ctRUNNX1JlY29yZHMtQURBTV9JRD0xNTU0MzU2NjUyLnBuZw.png/300x300bb.jpg"
+    },
+    {
+        "name": "Ed Banger Records",
+        "url": "https://music.apple.com/cn/label/1544002871",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features124/v4/b4/eb/d1/b4ebd1f7-4a82-0e6c-afba-13aa551f41bd/QkwtTVMtV1ctTGFiZWxfTmFtZS1BREFNX0lEPTE1NDQwMDI4NzEucG5n.png/300x300bb.jpg"
+    },
+    {
+        "name": "Edel",
+        "url": "https://music.apple.com/cn/label/1544001878",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features114/v4/ae/d1/89/aed18973-7e90-2e71-4d14-614fea4d0d20/QkwtTVMtV1ctTmV1ZV9NZWlzdGVyLUFEQU1fSUQ9MTU0NDAwMTg3OC5wbmc.png/300x300bb.jpg"
+    },
+    {
+        "name": "EEG",
+        "url": "https://music.apple.com/cn/label/1548070436",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features114/v4/55/8b/a1/558ba173-83eb-e5b7-df59-8510d724f6ae/QkwtTVMtV1ctZWVn6Iux55qH5aib5qiCLUFEQU1fSUQ9MTU0ODA3MDQzNi5wbmc.png/300x300bb.jpg"
+    },
+    {
+        "name": "Erased Tapes",
+        "url": "https://music.apple.com/cn/label/1547715544",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features114/v4/3b/81/9a/3b819a14-72d2-ffe7-a7ed-59abbd688490/QkwtTVMtV1ctRXJhc2VkX1RhcGVzLUFEQU1fSUQ9MTU0NzcxNTU0NC5wbmc.png/300x300bb.jpg"
+    },
+    {
+        "name": "Fania Records",
+        "url": "https://music.apple.com/cn/label/1554357989",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features124/v4/41/79/58/41795867-8126-ae17-a1bf-28ddca9a351a/QkwtTVMtV1ctRmFuaWFfUmVjb3Jkcy5wbmc.png/300x300bb.jpg"
+    },
+    {
+        "name": "Fat Wreck Chords",
+        "url": "https://music.apple.com/cn/label/1643922019",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features112/v4/ae/c5/f4/aec5f497-650f-ddbf-7176-9204c7c3fb3f/d32e0d73-087b-4744-be98-8bd6eecedbb6.png/300x300bb.jpg"
+    },
+    {
+        "name": "Good Ferret Music",
+        "url": "https://music.apple.com/cn/label/1576540542",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features122/v4/34/ac/29/34ac29d4-aace-b48e-72aa-8bf326e1f5e6/4e16a126-150a-4686-9367-04925d3f622d.png/300x300bb.jpg"
+    },
+    {
+        "name": "Fool's Gold Records",
+        "url": "https://music.apple.com/cn/label/1576540225",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features115/v4/91/aa/58/91aa5808-d7f1-2f5a-9e2e-36c84dd17f5c/QkwtTVMtV1ctZm9vbHNnb2xkLUFEQU1fSUQ9MTU3NjU0MDIyNS5wbmc.png/300x300bb.jpg"
+    },
+    {
+        "name": "Forward Music",
+        "url": "https://music.apple.com/cn/label/1544104306",
+        "curator_id": "1837544342",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features124/v4/d0/c0/fb/d0c0fbb7-4197-2bc2-47f9-a404cc1475ed/QkwtTVMtV1ctU3R1ZGlvT25lLnBuZw.png/300x300bb.jpg"
+    },
+    {
+        "name": "Ghostly International",
+        "url": "https://music.apple.com/cn/label/1543968172",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features114/v4/8c/c2/32/8cc232fc-f11c-2527-6533-66e119226fb6/QkwtTVMtV1ctR2hvc3RseV9JbnRlcm5hdGlvbmFsLUFEQU1fSUQ9MTU0Mzk2ODE3Mi5wbmc.png/300x300bb.jpg"
+    },
+    {
+        "name": "Glassnote Records",
+        "url": "https://music.apple.com/cn/label/1544329830",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features124/v4/7e/75/c5/7e75c53e-a1f9-256d-51db-e35659f84876/QkwtTVMtV1ctZ2xhc25vdGUtQURBTV9JRD0xNTQ0MzI5ODMwLnBuZw.png/300x300bb.jpg"
+    },
+    {
+        "name": "HIM International Music",
+        "url": "https://music.apple.com/cn/label/1548371788",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features114/v4/34/21/31/34213143-5bd0-a543-7a11-f32e8d496d0d/QkwtTVMtV1ct6I-v56CU5ZyL6Zqb6Z-z5qiCLUFEQU1fSUQ9MTU0ODM3MTc4OC5wbmc.png/300x300bb.jpg"
+    },
+    {
+        "name": "Hollywood Records",
+        "url": "https://music.apple.com/cn/label/1556913490",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features124/v4/bb/ac/1d/bbac1dbd-329d-cb4b-2ea4-fd04ad1e131f/QkwtTVMtV1ctSG9sbHl3b29kX1JlY29yZHMtQURBTV9JRD0xNTU2OTEzNDkwLnBuZw.png/300x300bb.jpg"
+    },
+    {
+        "name": "Hopeless Records",
+        "url": "https://music.apple.com/cn/label/1543980428",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features114/v4/d5/11/f7/d511f7a8-09a8-4103-d1f2-3a14b76fae83/QkwtTVMtV1ctaG9wZWxlc3MtQURBTV9JRD0xNTQzOTgwNDI4LnBuZw.png/300x300bb.jpg"
+    },
+    {
+        "name": "Hospital Records",
+        "url": "https://music.apple.com/cn/label/1544003528",
+        "curator_id": "1668223390",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features114/v4/b1/d0/ec/b1d0ecca-d6a8-1596-b667-fc466abb7362/QkwtTVMtV1ctSG9zcGl0YWxfUmVjb3Jkcy1BREFNX0lEPTE1NDQwMDM1MjgucG5n.png/300x300bb.jpg"
+    },
+    {
+        "name": "Hot Creations",
+        "url": "https://music.apple.com/cn/label/1556916814",
+        "curator_id": "1697371668",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features124/v4/70/56/7d/70567d66-d4d0-66e2-895c-258bce395a8a/QkwtTVMtV1ctSG90X0NyZWF0aW9ucy1BREFNX0lEPTE1NTY5MTY4MTQucG5n.png/300x300bb.jpg"
+    },
+    {
+        "name": "HYBE",
+        "url": "https://music.apple.com/cn/label/1548995023",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features125/v4/99/86/61/99866184-18a9-0078-8d22-833f95444807/QkwtTVMtV1ctaHlwYmUtQURBTV9JRD0xNTQ4OTk1MDIzLnBuZw.png/300x300bb.jpg"
+    },
+    {
+        "name": "Jagjaguwar",
+        "url": "https://music.apple.com/cn/label/1543972206",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features124/v4/18/cd/1e/18cd1e34-0813-1c11-0c0d-e7e3febf8bd7/QkwtTVMtV1ctSmFnamFndXdhci1BREFNX0lEPTE1NDM5NzIyMDYucG5n.png/300x300bb.jpg"
+    },
+    {
+        "name": "HYBE LABELS",
+        "url": "https://music.apple.com/cn/label/1548995023",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features125/v4/99/86/61/99866184-18a9-0078-8d22-833f95444807/QkwtTVMtV1ctaHlwYmUtQURBTV9JRD0xNTQ4OTk1MDIzLnBuZw.png/300x300bb.jpg"
+    },
+    {
+        "name": "JVR Music (杰威尔音乐)",
+        "url": "https://music.apple.com/cn/label/1543981473",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features124/v4/8c/f3/60/8cf360c7-7be0-80e2-561c-b3256094d4af/QkwtTVMtV1ctanZyX211c2ljLUFEQU1fSUQ9MTU0Mzk4MTQ3My5wbmc.png/300x300bb.jpg"
+    },
+    {
+        "name": "JYP Entertainment",
+        "url": "https://music.apple.com/cn/label/1544330282",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features124/v4/3e/dd/e7/3edde722-be37-d23a-b1d0-e34400295ccc/QkwtTVMtV1ctSllQX0VudGVydGFpbm1lbnQucG5n.png/300x300bb.jpg"
+    },
+    {
+        "name": "Kao!INC.",
+        "url": "https://music.apple.com/cn/label/1548042111",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features114/v4/0a/f2/ee/0af2eeae-fcf9-7f39-c570-a895c49eba42/QkwtTVMtV1ctU3BhY2VfU2hvd2VyX011c2ljLUFEQU1fSUQ9MTU0ODA0MjExMS5wbmc.png/300x300bb.jpg"
+    },
+    {
+        "name": "Kompakt",
+        "url": "https://music.apple.com/cn/label/1548337711",
+        "curator_id": "1668225043",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features124/v4/11/8e/5c/118e5c89-7442-dba9-a802-a68fc3d3f31c/QkwtTVMtV1cta29tcGFrdC1BREFNX0lEPSAxNTQ4MzM3NzExLnBuZw.png/300x300bb.jpg"
+    },
+    {
+        "name": "Kontor Records",
+        "url": "https://music.apple.com/cn/label/1544001097",
+        "curator_id": "1697428076",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features114/v4/02/b2/47/02b247c4-ea2b-e420-09d8-1c927045e958/QkwtTVMtV1ctS29udG9yX1JlY29yZHMtQURBTV9JRD0xNTQ0MDAxMDk3LnBuZw.png/300x300bb.jpg"
+    },
+    {
+        "name": "Lantis",
+        "url": "https://music.apple.com/cn/label/1548046627",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features114/v4/be/6a/e1/be6ae16d-1eea-6487-6baa-edf76b89beee/QkwtTVMtV1ctTGFudGlzLUFEQU1fSUQ9MTU0ODA0NjYyNy5wbmc.png/300x300bb.jpg"
+    },
+    {
+        "name": "Linfair Records",
+        "url": "https://music.apple.com/cn/label/1543996370",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features124/v4/b0/e4/a6/b0e4a60a-e95a-5914-19ee-b94f98ff41f3/QkwtTVMtV1ctbGluZmFpci1BREFNX0lEPTE1NDM5OTYzNzAucG5n.png/300x300bb.jpg"
+    },
+    {
+        "name": "Sacred Bones Records",
+        "url": "https://music.apple.com/cn/label/1543976129",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features114/v4/8a/d1/d2/8ad1d2be-e914-c3db-3c96-2353eb919924/QkwtTVMtV1ctU2FjcmVkX0JvbmVzX1JlY29yZHMtQURBTV9JRD0xNTQzOTc2MTI5LnBuZw.png/300x300bb.jpg"
+    },
+    {
+        "name": "LSO Live",
+        "url": "https://music.apple.com/cn/label/1548337046",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features114/v4/60/08/59/6008592b-55c9-0bf4-1b1b-ba34ac8407a5/QkwtTVMtV1ctTFNPX0xpdmUtQURBTV9JRD0xNTQ4MzM3MDQ2LnBuZw.png/300x300bb.jpg"
+    },
+    {
+        "name": "Mad Decent",
+        "url": "https://music.apple.com/cn/label/1543971357",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features124/v4/f3/81/f6/f381f63c-4755-1e47-befa-97c9f1505d2b/QkwtTVMtV1ctTWFkX0RlY2VudC1BREFNX0lEPTE1NDM5NzEzNTcucG5n.png/300x300bb.jpg"
+    },
+    {
+        "name": "Mau5trap",
+        "url": "https://music.apple.com/cn/label/1546384050",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features221/v4/bb/0c/e3/bb0ce327-d5b3-9e3c-ffac-90f2378957f2/f152ef9a-9360-4db5-9522-ff143b330146.png/300x300bb.jpg"
+    },
+    {
+        "name": "Melodiya",
+        "url": "https://music.apple.com/cn/label/1549602744",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features114/v4/30/c3/b6/30c3b62b-eb73-d3b0-a0ca-88b05cfe30da/QkwtTVMtV1ctTWVsb2RpeWEtQURBTV9JRD0xNTQ5NjAyNzQ0LnBuZw.png/300x300bb.jpg"
+    },
+    {
+        "name": "Merge Records",
+        "url": "https://music.apple.com/cn/label/1543970967",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features114/v4/89/9d/af/899dafe6-3d81-d81e-9113-8fd555c107f9/QkwtTVMtV1ctTWVyZ2UtQURBTV9JRD0xNTQzOTcwOTY3LnBuZw.png/300x300bb.jpg"
+    },
+    {
+        "name": "Modern Sky",
+        "url": "https://music.apple.com/cn/label/1548041374",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features114/v4/f7/39/3a/f7393a5b-48ca-63e1-1de5-4895ded05475/QkwtTVMtV1ctTW9kZXJuX1NreS1BREFNX0lEPTE1NDgwNDEzNzQucG5n.png/300x300bb.jpg"
+    },
+    {
+        "name": "Monstercat",
+        "url": "https://music.apple.com/cn/label/1543984166",
+        "curator_id": "1558726277",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features124/v4/81/e6/aa/81e6aa57-cee7-cc7b-16d7-f56f5bf2ffff/QkwtTVMtV1ctTW9uc3RlcmNhdC1BREFNX0lEPTE1NDM5ODQxNjYucG5n.png/300x300bb.jpg"
+    },
+    {
+        "name": "Motown",
+        "url": "https://music.apple.com/cn/label/1556911596",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features124/v4/2a/fc/f2/2afcf2b1-c59b-855e-58c8-d88e8b3439f9/QkwtTVMtV1ctTW90b3duLUFEQU1fSUQ9MTU1NjkxMTU5Ni5wbmc.png/300x300bb.jpg"
+    },
+    {
+        "name": "Naxos Records",
+        "url": "https://music.apple.com/cn/label/1546656254",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features124/v4/a4/e5/59/a4e55926-fb8f-4abf-5e50-245d018868a7/QkwtTVMtV1ctTmF4b3MtQURBTV9JRD0xNTQ2NjU2MjU0LnBuZw.png/300x300bb.jpg"
+    },
+    {
+        "name": "Ondine",
+        "url": "https://music.apple.com/cn/label/1615833832",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features116/v4/58/4b/0b/584b0be8-a7ec-96bd-c192-fb0d72a5b954/622fbbc8-1362-4478-91a1-a57b54c7abc7.png/300x300bb.jpg"
+    },
+    {
+        "name": "Orfeo",
+        "url": "https://music.apple.com/cn/label/1615834428",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features112/v4/80/30/51/80305141-0e0c-cd04-d8f0-5a995d2e01df/a06e95e4-2a42-48d2-b356-25aa13366cd6.png/300x300bb.jpg"
+    },
+    {
+        "name": "P-Vine Records",
+        "url": "https://music.apple.com/cn/label/1547707909",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features124/v4/f0/8f/51/f08f5102-ac6c-513f-e84b-b350e03d1669/QkwtTVMtV1ctUF9WaW5lX1JlY29yZHMtQURBTV9JRD0xNTQ3NzA3OTA5LnBuZw.png/300x300bb.jpg"
+    },
+    {
+        "name": "Regain Records",
+        "url": "https://music.apple.com/cn/label/1543979905",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features124/v4/99/73/b2/9973b2dc-fb40-6923-f726-ddea90feead4/QkwtTVMtV1ctbWFrZV9pdF9yYWluLUFEQU1fSUQ9MTU0Mzk3OTkwNS5wbmc.png/300x300bb.jpg"
+    },
+    {
+        "name": "Rostrum Records",
+        "url": "https://music.apple.com/cn/label/1548796493",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features114/v4/3c/be/a7/3cbea761-9166-c750-2cf1-3e4ec0706348/QkwtTVMtV1ctUm9zdHJ1bV9SZWNvcmRzLUFEQU1fSUQ9MTU0ODc5NjQ5My5wbmc.png/300x300bb.jpg"
+    },
+    {
+        "name": "Rough Trade Records",
+        "url": "https://music.apple.com/cn/label/1543970207",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features114/v4/03/2f/93/032f93e8-1fba-209f-fb46-419ccd72517e/QkwtTVMtV1ctcm9ndWh0cmFkZS1BREFNX0lEPTE1NDM5Ny5wbmc.png/300x300bb.jpg"
+    },
+    {
+        "name": "Rounder Records",
+        "url": "https://music.apple.com/cn/label/1628406291",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features112/v4/2d/38/cf/2d38cfc0-ea84-a6d3-44c3-1d0afe544aa5/b7cede67-5b7c-4a0f-aa5d-2f81db05d895.png/300x300bb.jpg"
+    },
+    {
+        "name": "Secretly Canadian",
+        "url": "https://music.apple.com/cn/label/1543972612",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features211/v4/21/77/bc/2177bcff-3f16-286a-8855-5c09c83023fc/47be724a-df1e-4b2e-994b-623f14df6440.png/300x300bb.jpg"
+    },
+    {
+        "name": "SM Entertainment",
+        "url": "https://music.apple.com/cn/label/1547710218",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features124/v4/b3/85/af/b385afc8-172c-c2de-dc9a-8295b91edd8e/QkwtTVMtV1ctU01fRW50ZXJ0YWlubWVudC1BREFNX0lEPTE1NDc3MTAyMTgucG5n.png/300x300bb.jpg"
+    },
+    {
+        "name": "Stones Throw Records",
+        "url": "https://music.apple.com/cn/label/1543981919",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features124/v4/ed/93/93/ed939323-6740-944b-920c-aedf80a1c013/UWt3dFRWTXRWMWN0VEdGaVpXeGZUbUZ0WlM1d2JtYy5wbmc.png/300x300bb.jpg"
+    },
+    {
+        "name": "StreetVoice 街聲",
+        "url": "https://music.apple.com/cn/label/1547715406",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features114/v4/4f/66/eb/4f66ebef-86d2-870d-b33c-78d4d55bc994/QkwtTVMtV1ctU3RyZWV0Vm9pY2UtQURBTV9JRD0xNTQ3NzE1NDA2LnBuZw.png/300x300bb.jpg"
+    },
+    {
+        "name": "Sun Records",
+        "url": "https://music.apple.com/cn/label/1546283732",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features124/v4/4c/47/2c/4c472c27-5ec9-64fd-601f-4335a6f823f9/QkwtTVMtV1ctU3VuX1JlY29yZHMtQURBTV9JRD0xNTQ2MjgzNzMyLnBuZw.png/300x300bb.jpg"
+    },
+    {
+        "name": "Third Man Records",
+        "url": "https://music.apple.com/cn/label/1544002969",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features114/v4/c9/c3/7d/c9c37d91-d8cd-85ab-6bfa-9df1e7e5b587/QkwtTVMtV1ctdGhpcmRtYW4tQURBTV9JRD0xNTQ0MDAyOTY5LnBuZw.png/300x300bb.jpg"
+    },
+    {
+        "name": "Toolroom Records",
+        "url": "https://music.apple.com/cn/label/1543990019",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features124/v4/5e/cd/9e/5ecd9eae-1bb4-882b-2020-e77e8a31d005/QkwtTVMtV1ctVG9vbHJvb20tQURBTV9JRD0xNTQzOTkwMDE5LnBuZw.png/300x300bb.jpg"
+    },
+    {
+        "name": "Ultra Music",
+        "url": "https://music.apple.com/cn/label/1543981272",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features122/v4/77/ec/28/77ec287e-a479-1469-aa6b-f070e4e03ee0/21a9de1e-3e34-4847-8627-d0f018b7891b.png/300x300bb.jpg"
+    },
+    {
+        "name": "UNFD",
+        "url": "https://music.apple.com/cn/label/1549572450",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features114/v4/02/42/14/02421438-22b2-2874-f6f8-3ce8ea10ac92/QkwtTVMtV1ctVU5GRC1BREFNX0lEPTE1NDk1NzI0NTAucG5n.png/300x300bb.jpg"
+    },
+    {
+        "name": "Verve Records",
+        "url": "https://music.apple.com/cn/label/1556912131",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features124/v4/24/ec/b6/24ecb613-90ac-f0ab-cf18-92cac9b0a5dc/QkwtTVMtV1ctVmVydmUtQURBTV9JRD0xNTU2OTEyMTMxLnBuZw.png/300x300bb.jpg"
+    },
+    {
+        "name": "XL Recordings",
+        "url": "https://music.apple.com/cn/label/1543970619",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features114/v4/43/30/97/433097b3-c7f7-62f1-a267-e539d2dd14f6/QkwtTVMtV1cteGxyZWMtQURBTV9JRD0xNTQzOTcwNjE5LnBuZw.png/300x300bb.jpg"
+    },
+    {
+        "name": "YG Entertainment",
+        "url": "https://music.apple.com/cn/label/1546285956",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features124/v4/d0/6d/d6/d06dd69e-028f-94b5-feb7-1f64f5678616/QkwtTVMtV1ctWUdFbnRlcnRhaW5tZW50LUFEQU1fSUQ9MTU0NjI4NTk1Ni5wbmc.png/300x300bb.jpg"
+    },
+    {
+        "name": "Young Turks",
+        "url": "https://music.apple.com/cn/label/1543810796",
+        "cover": "https://is1-ssl.mzstatic.com/image/thumb/Features114/v4/72/bd/41/72bd41b6-c1c5-be10-6539-ada54497e2e9/QkwtTVMtV1cteXB1bmctQURBTV9JRD0gMTU0MzgxMDc5Ni5wbmc.png/300x300bb.jpg"
+    }
+]

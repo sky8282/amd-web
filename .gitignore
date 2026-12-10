@@ -1,0 +1,6 @@
+.DS_Store
+target/
+__pycache__/
+*.pyc
+config.yaml
+Qobuz_PDF.json

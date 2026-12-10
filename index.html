@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8" />
+    <title>Apple Music Downloader</title>
+    <link rel="icon" href="assets/favicon.ico" type="image/x-icon" />
+    <link rel="shortcut icon" href="assets/favicon.ico" type="image/x-icon" />
+    <link rel="stylesheet" href="assets/style.css">
+    <script src="/assets/decrypt.js"></script>
+</head>
+<body>
+    <div class="main-container" id="mainContainer">
+        <div id="searchView">
+    <div class="sticky-header">
+        <div id="logo-container">
+            <div id="logo" onclick="window.location.href='/'">Apple Music DL</div>
+            <a href="https://github.com/sky8282/amb-web" target="_blank" class="github-link">
+                <svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"></path>
+                </svg>
+            </a>
+            <div id="settings-btn">
+                <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><path d="M19.14,12.94c0.04-0.3,0.06-0.61,0.06-0.94c0-0.32-0.02-0.64-0.06-0.94l2.03-1.58c0.18-0.14,0.23-0.41,0.12-0.61 l-1.92-3.32c-0.12-0.22-0.37-0.29-0.59-0.22l-2.39,0.96c-0.5-0.38-1.03-0.7-1.62-0.94L14.4,2.81c-0.04-0.24-0.24-0.41-0.48-0.41 h-3.84c-0.24,0-0.43,0.17-0.47,0.41L9.25,5.35C8.66,5.59,8.12,5.92,7.63,6.29L5.24,5.33c-0.22-0.08-0.47,0-0.59,0.22L2.73,8.87 C2.62,9.08,2.66,9.34,2.86,9.48l2.03,1.58C4.84,11.36,4.8,11.69,4.8,12s0.02,0.64,0.06,0.94l-2.03,1.58 c-0.18,0.14-0.23,0.41-0.12,0.61l1.92,3.32c0.12,0.22,0.37,0.29,0.59,0.22l2.39-0.96c0.5,0.38,1.03,0.7,1.62,0.94l0.36,2.54 c0.05,0.24,0.24,0.41,0.48,0.41h3.84c0.24,0,0.44-0.17,0.47-0.41l0.36-2.54c0.59-0.24,1.13-0.56,1.62-0.94l2.39,0.96 c0.22,0.08,0.47,0,0.59-0.22l1.92-3.32c0.12-0.22,0.07-0.49-0.12-0.61L19.14,12.94z M12,15.6c-1.98,0-3.6-1.62-3.6-3.6 s1.62-3.6,3.6-3.6s3.6,1.62,3.6,3.6S13.98,15.6,12,15.6z"/></svg>
+            </div>
+        </div>
+        <div class="search-container">
+            <div class="unified-search-bar">
+                <input type="text" id="searchInput" placeholder="下载或搜索 关键字 与 Apple Music 链接...">
+                <button id="clearSearchButton" style="display: none;"><svg viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></button>
+                <button id="directDownloadButton" title="输入链接直接下载"><svg viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg></button>
+                <button id="searchButton" title="点击搜索"><svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"></path></svg></button>
+            </div>
+        </div>
+    </div>
+        
+    <div class="filter-container">
+        <div class="filter-tabs">
+            <div class="filter-tab type-tab" data-filter="album">专辑</div>
+            <div class="filter-tab type-tab" data-filter="song">单曲</div>
+            <div class="filter-tab type-tab" data-filter="artist">歌手</div>
+            <div class="filter-tab type-tab" data-filter="video">视频</div>
+            <div class="filter-tab type-tab" data-filter="station">电台</div>
+        </div>
+
+        <div class="sub-filter-tabs" id="appleSubFilters">
+            <div class="sub-filter-tab active" data-filter="apple_all">全部</div>
+            <div class="sub-filter-tab" data-filter="apple_cn">CN 🇨🇳</div>
+            <div class="sub-filter-tab" data-filter="apple_us">US 🇺🇸</div>
+        </div>
+    </div>
+
+    <div class="homepage-tab-container" id="homepageTabContainer">
+        <button class="homepage-tab active" data-target="latest-section">最新发布</button>
+        <button class="homepage-tab" id="collectionTab">个人收藏</button>
+        <div id="moduleDropdown" class="module-dropdown">
+            <button class="homepage-tab module-dropdown-trigger" data-target="conductors-section">指挥</button>
+            <div class="module-dropdown-menu">
+                <div class="module-option-row" data-target="conductors-section">指挥</div>
+                <div class="module-option-row" data-target="orchestras-section">乐团</div>
+                <div class="module-option-row" data-target="labels-section">厂牌</div>
+                <div class="module-option-row" data-target="sopranos-section">女高音</div>
+                <div class="module-option-row" data-target="mezzosopranos-section">女中音</div>
+            </div>
+        </div>
+    </div>
+    <div id="homepage-modules"></div>            
+                <div id="latest-section" class="module-section" data-module-name="最新发布">
+                    <div id="latest-wall" class="cover-wall"></div>
+                </div>
+                <div id="conductors-section" class="module-section" data-module-name="指挥">
+                    <div id="conductors-wall" class="cover-wall"></div>
+                </div>
+                <div id="orchestras-section" class="module-section" data-module-name="乐团">
+                    <div id="orchestras-wall" class="cover-wall"></div>
+                </div>
+                <div id="labels-section" class="module-section" data-module-name="厂牌">
+                    <div id="labels-wall" class="cover-wall"></div>
+                </div>
+                <div id="sopranos-section" class="module-section" data-module-name="女高音">
+                    <div id="sopranos-wall" class="cover-wall"></div>
+                </div>
+                <div id="mezzosopranos-section" class="module-section" data-module-name="女中音">
+                    <div id="mezzosopranos-wall" class="cover-wall"></div>
+                </div>
+            <div id="search-results-container" style="display: none;">
+                <div id="search-results-wall" class="cover-wall"></div>
+                <div id="loading-indicator" style="display: none; text-align: center; padding: 20px; color: var(--text-secondary);"></div>
+            </div>
+        </div>
+    </div>
+
+    <div id="settings-modal" class="modal-overlay-container">
+        <div class="modal-content" style="max-width: 600px; max-height: 92vh; padding: 25px; text-align: left;">
+            <span class="close-button" onclick="document.getElementById('settings-modal').style.display='none'">×</span>
+            <h2 style="margin-top:0; border-bottom:1px solid var(--border-color); padding-bottom:10px;">设置</h2>
+            <div style="display:flex; gap:20px; margin-bottom:15px; border-bottom:1px solid var(--border-color); padding-bottom:10px;">
+                <button class="settings-tab active" data-target="settings-basic" style="background:none; border:none; color:var(--yellow-color); cursor:pointer; font-size:1.05em; font-weight:bold; padding:0;">A.基础配置</button>
+                <button class="settings-tab" data-target="settings-meta" style="background:none; border:none; color:var(--text-color); cursor:pointer; font-size:1.05em; padding:0;">B.曲目元数据</button>
+                <button class="settings-tab" data-target="settings-format" style="background:none; border:none; color:var(--text-color); cursor:pointer; font-size:1.05em; padding:0;">C.文件夹与曲目命名</button>
+            </div>
+            <div id="settings-content" style="display:flex; flex-direction:column; gap:15px; max-height:82vh; overflow-y:auto; padding-right:10px;">
+                <div id="settings-basic" class="settings-pane" style="display:block;">
+                    <div style="margin-bottom:8px;">
+                        <div style="display:block; margin-bottom:4px;">Media-User-Token:</div>
+                        <input type="text" id="set_media_user_token" class="settings-long-input" placeholder="Token 仅保存在您的浏览器本地,服务器不会保存用户 Token">
+                    </div>
+                    <div style="margin-bottom:8px;">
+                        <div style="display:block; margin-bottom:4px;">兼容 Lite N佬 API Key:</div>
+                        <div style="display:flex; gap:8px; align-items:center;">
+                            <input type="text" id="set_compat_api_key" class="settings-long-input" style="flex:0 0 calc(100% - 76px);" placeholder="仅保存在您的浏览器本地,服务器不会保存用户 API Key">
+                            <button type="button" id="btn_fetch_compat_regions" style="width:68px; box-sizing:border-box; padding:4px 0; text-align:center; background:var(--primary-color); color:black; border:none; border-radius:4px; cursor:pointer; font-weight:bold; white-space:nowrap;">拉取</button>
+                        </div>
+                        <small id="compat_regions_status" style="display:block; color:var(--text-secondary); margin-top:4px;"></small>
+                    </div>
+                    <label style="display:block; margin-bottom:8px;">下载线程,最大输入(10) : <input type="number" id="downloadThreadCount" class="auto-fit-input" value="6" min="1" max="10" style="background:white; color:black; border:1px solid var(--border-color); border-radius:4px; padding:4px 6px;"></label>
+                    <label style="display:block; margin-bottom:8px;">M3U8分片数,建议不要太大 : <input type="number" id="set_m3u8_segments" class="auto-fit-input" value="8" style="background:white; color:black; border:1px solid var(--border-color); border-radius:4px; padding:4px 6px;"></label>
+                    <label style="display:block; margin-bottom:8px;"><span id="meta_lang_help" class="meta-lang-help">?</span>界面与元数据语言: <input type="text" id="set_meta_lang" class="auto-fit-input" value="" placeholder="留空跟随默认" style="background:white; color:black; border:1px solid var(--border-color); border-radius:4px; padding:4px 6px;"></label>
+                    <label style="display:block; margin-bottom:8px;" id="allDecryptSwitchLabel"><input type="checkbox" id="allRegionDecryptToggle" checked> 全区域解密 </label>
+                    <label style="display:block; margin-bottom:8px;"><input type="checkbox" id="set_dl_cover" checked> 下载专辑封面</label>
+                    <label style="display:block; margin-bottom:8px;">专辑封面分辨率: <input type="number" id="set_cover_res" class="auto-fit-input" value="2000" style="background:white; color:black; border:1px solid var(--border-color); border-radius:4px; padding:4px 6px;"></label>
+                    <div style="margin-bottom:8px;">
+                        <div style="display:block;">Apple Music TTML 歌词 API</div>
+                        <small style="display:block; color:var(--text-secondary); margin:2px 0 4px 0;">参考 API 项目地址: <a href="https://github.com/sky8282/apple-music-ttml" target="_blank" style="color:var(--text-secondary); text-decoration:none;">https://github.com/sky8282/apple-music-ttml</a></small>
+                        <input type="text" id="set_lyric_api" class="settings-long-input" placeholder="留空则使用默认歌词获取">
+                    </div>
+                    <label style="display:block; margin-bottom:8px;"><input type="checkbox" id="set_save_local"> 保存本地歌词，可同时选择 ttml 和 lrc ,当没有 ttml 的时候仅保存 lrc</label>
+                    <label style="display:block; margin-bottom:8px;">歌词格式: <input type="text" id="set_save_lyrics" class="auto-fit-input" value="ttml, lrc" style="background:white; color:black; border:1px solid var(--border-color); border-radius:4px; padding:4px 6px;"></label>
+                    <label style="display:block; margin-bottom:8px;"><input type="checkbox" id="set_embed_lyrics_switch" checked> 内嵌歌词,单选 ttml 或 lrc ,当没有 ttml 的时候回退 lrc</label>
+                    <label style="display:block; margin-bottom:8px;">内嵌格式: <input type="text" id="set_embed_lyrics" class="auto-fit-input" value="ttml" style="background:white; color:black; border:1px solid var(--border-color); border-radius:4px; padding:4px 6px;"></label>
+                    <label style="display:block; margin-bottom:8px;"><input type="checkbox" id="set_lyric_trans" checked> 开启歌词翻译</label>
+                    <label style="display:block; margin-bottom:8px;">翻译区域语言: <input type="text" id="set_lyric_lang" class="auto-fit-input" value="cn" style="background:white; color:black; border:1px solid var(--border-color); border-radius:4px; padding:4px 6px;"></label>
+                    <label style="display:block; margin-bottom:8px;"><input type="checkbox" id="set_dl_album_mv" checked> 专辑/歌单包含 MV 时一并下载</label>
+                    <label style="display:block; margin-bottom:8px;">MV 最高分辨率: 
+                        <select id="set_mv_res" style="background:white; color:black; border:1px solid var(--border-color); border-radius:4px; padding:4px;">
+                            <option value="2160">2160p</option>
+                            <option value="1440">1440p</option>
+                            <option value="1080">1080p</option>
+                            <option value="720">720p</option>
+                            <option value="480">480p</option>
+                        </select>
+                    </label>
+                    <label style="display:block; margin-bottom:8px;">MV 首选音轨: 
+                        <select id="set_mv_audio" style="background:white; color:black; border:1px solid var(--border-color); border-radius:4px; padding:4px;">
+                            <option value="atmos">ATMOS</option>
+                            <option value="ac3">AC-3</option>
+                            <option value="aac">AAC</option>
+                        </select>
+                    </label>
+                </div>
+                <div id="settings-meta" class="settings-pane" style="display:none;">
+                    <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:8px;">
+                        <label><input type="checkbox" id="meta_title" checked> 标题</label>
+                        <label><input type="checkbox" id="meta_album" checked> 专辑</label>
+                        <label><input type="checkbox" id="meta_artist" checked> 艺术家</label>
+                        <label><input type="checkbox" id="meta_albumArtist" checked> 专辑艺术家</label>
+                        <label><input type="checkbox" id="meta_composer" checked> 作曲</label>
+                        <label><input type="checkbox" id="meta_year" checked> 年份</label>
+                        <label><input type="checkbox" id="meta_track" checked> 音轨号</label>
+                        <label><input type="checkbox" id="meta_disc" checked> 碟号</label>
+                        <label><input type="checkbox" id="meta_genre" checked> 流派</label>
+                        <label><input type="checkbox" id="meta_copyright" checked> 版权</label>
+                        <label><input type="checkbox" id="meta_upc" checked> UPC</label>
+                        <label><input type="checkbox" id="meta_isrc" checked> ISRC</label>
+                        <label><input type="checkbox" id="meta_label" checked> 厂牌</label>
+                        <label><input type="checkbox" id="meta_audioLocale" checked> 区域语言</label>
+                        <label><input type="checkbox" id="meta_codec" checked> 编码</label>
+                        <label><input type="checkbox" id="meta_explicit" checked> Explicit</label>
+                        <label><input type="checkbox" id="meta_lyrics" checked> 歌词</label>
+                        <label><input type="checkbox" id="meta_cover" checked> 封面</label>
+                        <label><input type="checkbox" id="set_dl_meta_json" checked> 元数据 JSON</label>
+                        <label><input type="checkbox" id="set_dl_pdf" checked> 下载 PDF</label>
+                        <label><input type="checkbox" id="set_convert_flac"> 转为 FLAC</label>
+                    </div>
+                </div>
+                <div id="settings-format" class="settings-pane" style="display:none;">
+                    <label style="display:block; margin-bottom:5px;">文件夹格式: <input type="text" id="set_folder_format" value="{artist}/{album}" style="width:90%; background:white; color:black; border:1px solid var(--border-color); border-radius:4px; padding:4px;"></label>
+                    <label style="display:block; margin-bottom:5px;">曲目名格式: <input type="text" id="set_track_format" value="{track}. {title}" style="width:90%; background:white; color:black; border:1px solid var(--border-color); border-radius:4px; padding:4px;"></label>
+                    <small style="color:var(--text-secondary);">文件夹可用参数: {artist} {album} {year} {codec} {explicit} {trackCount}<br>曲目名可用参数: {artist} {album} {disc} {track} {title} {year} {upc} {isrc} {codec} {explicit} {trackCount}</small>
+                </div>
+                <div style="display:flex; justify-content:flex-end; gap:15px; margin-top:20px;">
+                    <button id="btn_reset_settings" style="padding:8px 20px; background:var(--red-color); color:white; border:none; border-radius:20px; cursor:pointer; font-weight:bold; min-width:80px;">默认</button>
+                    <button id="btn_save_settings" style="padding:8px 20px; background:var(--primary-color); color:black; border:none; border-radius:20px; cursor:pointer; font-weight:bold; min-width:80px;">保存</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div id="statusToast" class="status-toast"></div>
+    <div id="track-modal" class="modal-overlay-container"></div>
+    <div id="video-modal" class="modal-overlay-container"></div>
+    <div id="history-modal" class="modal-overlay-container"></div>
+    <div id="artist-detail-modal" class="modal-overlay-container"></div>
+    <button id="backToTopBtn" data-tooltip="返回顶部">▲</button>
+    <script type="module" src="assets/app.js"></script>
+</body>
+</html>
