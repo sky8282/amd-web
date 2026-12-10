@@ -1,6 +1,6 @@
 # amd-web
 
-**English** | [中文说明](#中文说明)
+**English** | [中文说明](./README-CN.md)
 
 An all-in-one Apple Music web station built with **Rust (Axum)**, **Web Crypto API**, and **WebAssembly**. Static assets and curated classical catalogs are embedded into a single backend binary, while media decryption, lossless ALAC-to-FLAC transcoding, MP4/FLAC tagging, and disk writing run locally in the browser.
 
