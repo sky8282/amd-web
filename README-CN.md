@@ -1,4 +1,4 @@
-[Back to English](#amd-web)
+[English](./README.md)
 
 基于 **Rust (Axum)**、**Web Crypto API** 与 **WebAssembly** 构建的一体化 Apple Music 网页浏览与本地解密下载站。后端通过 `rust-embed` 将前端资源与精选数据打包为单文件程序，音视频解密、ALAC 无损转 FLAC、元数据封装与磁盘写入均在浏览器本地完成。
 
