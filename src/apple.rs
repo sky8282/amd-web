@@ -138,8 +138,7 @@ pub async fn get_bearer_token(state: &AppState, force: bool) -> Result<String, S
         state.token_init_done.store(false, Ordering::Relaxed);
     } else {
         let t = state.cached_token.read().await.clone();
-        let mu = state.media_user_token.read().await.clone();
-        if !t.is_empty() && !mu.is_empty() && is_jwt_valid(&t) && state.token_init_done.load(Ordering::Relaxed) { return Ok(t); }
+        if !t.is_empty() && is_jwt_valid(&t) && state.token_init_done.load(Ordering::Relaxed) { return Ok(t); }
         if !t.is_empty() && !is_jwt_valid(&t) {
             println!("\x1b[1;31m[TOKEN] 内存中的 Bearer Token 已过期，准备重新获取...\x1b[0m");
             *state.cached_token.write().await = String::new();
@@ -2325,6 +2324,35 @@ fn split_lyrics_pair(lrc: String) -> (String, String) {
     }
 }
 
+fn is_lyrics_already_target_lang(lrc: &str, target_lang: &str) -> bool {
+    let mut han = 0usize;
+    let mut kana = 0usize;
+    let mut hangul = 0usize;
+    let mut latin = 0usize;
+    for line in lrc.lines() {
+        let s1 = NETEASE_TS_RE.replace(line.trim(), "");
+        let s2 = WORD_TS_RE.replace_all(&s1, "");
+        for c in s2.chars() {
+            if ('\u{4E00}'..='\u{9FFF}').contains(&c) || ('\u{3400}'..='\u{4DBF}').contains(&c) {
+                han += 1;
+            } else if ('\u{3040}'..='\u{30FF}').contains(&c) {
+                kana += 1;
+            } else if ('\u{AC00}'..='\u{D7AF}').contains(&c) {
+                hangul += 1;
+            } else if c.is_ascii_alphabetic() {
+                latin += 1;
+            }
+        }
+    }
+    match target_lang {
+        "cn" | "tw" | "hk" | "mo" => han >= 6 && kana == 0 && hangul == 0,
+        "jp" | "ja" => kana >= 6,
+        "kr" | "ko" => hangul >= 6,
+        "en" | "us" | "gb" | "au" | "ca" => latin >= 20 && han == 0 && kana == 0 && hangul == 0,
+        _ => false,
+    }
+}
+
 pub async fn get_lyrics(state: &AppState, song_id: &str, storefront: &str, no_trans: bool, lyric_lang: &str, lyric_api: Option<&str>, title: &str, artist: &str, album: &str, has_apple_lyrics: bool, is_atmos: bool, client_mut: Option<&str>, compat_key: Option<&str>) -> (String, String) {
     let target_lang = if lyric_lang.trim().is_empty() { "cn".to_string() } else { lyric_lang.trim().to_lowercase() };
     let api_trimmed = lyric_api.map(|s| s.trim()).unwrap_or("");
@@ -2429,11 +2457,12 @@ pub async fn get_lyrics(state: &AppState, song_id: &str, storefront: &str, no_tr
                                 if !final_lrc.is_empty() {
                                     let (lrc_out, ttml_out) = split_lyrics_pair(final_lrc);
                                     let has_trans = HAS_TRANS_RE.is_match(&ttml);
-                                    if no_trans || has_trans {
+                                    if no_trans || has_trans || sf == target_lang || is_lyrics_already_target_lang(&lrc_out, &target_lang) {
                                         state.lyric_cache.lock().await.put(cache_key.clone(), (lrc_out.clone(), ttml_out.clone()));
                                         return (lrc_out, ttml_out);
                                     }
                                     if fallback_lrc.is_empty() { fallback_lrc = lrc_out; fallback_ttml = ttml_out; }
+                                    break;
                                 }
                             }
                         }
@@ -2458,78 +2487,149 @@ pub async fn get_lyrics(state: &AppState, song_id: &str, storefront: &str, no_tr
     (String::new(), String::new())
 }
 
+static COPYRIGHT_PROBE_CACHE: Lazy<DashMap<String, Vec<String>>> = Lazy::new(DashMap::new);
+
 pub async fn filter_copyright_regions(state: Arc<AppState>, track_ids: &[String], candidate_sfs: &[String], known_sf: &str) {
     let clean_ids: Vec<String> = track_ids.iter().filter(|t| t.chars().all(char::is_numeric)).cloned().collect();
     if clean_ids.is_empty() || candidate_sfs.is_empty() { return; }
+
+    let mut sorted_cands = candidate_sfs.to_vec();
+    sorted_cands.sort();
+    sorted_cands.dedup();
+    let cand_key = sorted_cands.join(",");
+
+    let mut missing_ids = Vec::new();
+    let mut merged_valid = Vec::new();
+
+    if state.track_regions.len() > 10000 {
+        state.track_regions.clear();
+    }
+    if COPYRIGHT_PROBE_CACHE.len() > 10000 {
+        COPYRIGHT_PROBE_CACHE.clear();
+    }
+
+    for tid in &clean_ids {
+        let pkey = format!("{}|{}", tid, cand_key);
+        if let Some(cached) = COPYRIGHT_PROBE_CACHE.get(&pkey) {
+            let ordered = cached.clone();
+            state.track_regions.insert(tid.clone(), ordered.clone());
+            for s in ordered {
+                if !merged_valid.contains(&s) {
+                    merged_valid.push(s);
+                }
+            }
+        } else {
+            missing_ids.push(tid.clone());
+        }
+    }
+
+    if missing_ids.is_empty() {
+        if !merged_valid.is_empty() {
+            *state.last_valid_regions.write().await = merged_valid;
+        }
+        return;
+    }
+
     let avail_map = Arc::new(DashMap::new());
-    for tid in &clean_ids { avail_map.insert(tid.clone(), Vec::new()); }
-    
+    for tid in &missing_ids {
+        avail_map.insert(tid.clone(), Vec::new());
+    }
+
     let mut tasks = Vec::new();
     let token = get_bearer_token(&state, false).await.unwrap_or_default();
-    
-    use tokio::sync::Semaphore;
-    
-    let semaphore = Arc::new(Semaphore::new(10));
+    let id_chunks: Arc<Vec<String>> = Arc::new(
+        missing_ids
+            .chunks(100)
+            .map(|c| c.join(","))
+            .collect(),
+    );
+    let semaphore = Arc::new(tokio::sync::Semaphore::new(16));
 
     for sf in candidate_sfs.to_vec() {
         if sf == known_sf {
-            for tid in &clean_ids {
-                if let Some(mut sfs) = avail_map.get_mut(tid) { if !sfs.contains(&sf) { sfs.push(sf.clone()); } }
+            for tid in &missing_ids {
+                if let Some(mut sfs) = avail_map.get_mut(tid) {
+                    if !sfs.contains(&sf) {
+                        sfs.push(sf.clone());
+                    }
+                }
             }
             continue;
         }
         let sf_clone = sf.clone();
         let state_clone = state.clone();
         let tok = token.clone();
-        let mu = get_mut(&state, &sf).await;
-        let ids_str = clean_ids.iter().take(100).cloned().collect::<Vec<_>>().join(",");
+        let chunks_arc = id_chunks.clone();
         let avail_map_clone = avail_map.clone();
         let permit = semaphore.clone();
-        
+
         tasks.push(tokio::spawn(async move {
-            let _acquired = permit.acquire().await.unwrap();
-            
-            let url = format!("https://amp-api.music.apple.com/v1/catalog/{}/songs?ids={}", sf_clone, ids_str);
-            if let Ok(resp) = state_clone.safe_apple_request(&url, |u, host| {
-                let mut req = state_clone.api_client.get(&u).header("Authorization", format!("Bearer {}", tok)).header("Origin", "https://music.apple.com");
-                if !mu.is_empty() { req = req.header("Media-User-Token", &mu); }
-                if !host.is_empty() { req = req.header("X-Target-Host", host); }
-                req
-            }).await {
-                if let Ok(json) = resp.json::<Value>().await {
-                    if let Some(data) = json.get("data").and_then(|d| d.as_array()) {
-                        for item in data {
-                            if let Some(tid) = item.get("id").and_then(|i| i.as_str()) {
-                                if let Some(mut sfs) = avail_map_clone.get_mut(tid) {
-                                    if !sfs.contains(&sf_clone) { sfs.push(sf_clone.clone()); }
+            let Ok(_acquired) = permit.acquire().await else { return; };
+            let mu = tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                get_mut(&state_clone, &sf_clone),
+            )
+            .await
+            .unwrap_or_default();
+            for chunk_ids in chunks_arc.iter() {
+                let _ = tokio::time::timeout(std::time::Duration::from_secs(8), async {
+                    let url = format!("https://amp-api.music.apple.com/v1/catalog/{}/songs?ids={}", sf_clone, chunk_ids);
+                    if let Ok(resp) = state_clone.safe_apple_request(&url, |u, host| {
+                        let mut req = state_clone.api_client.get(&u).header("Authorization", format!("Bearer {}", tok)).header("Origin", "https://music.apple.com");
+                        if !mu.is_empty() { req = req.header("Media-User-Token", &mu); }
+                        if !host.is_empty() { req = req.header("X-Target-Host", host); }
+                        req
+                    }).await {
+                        if let Ok(json) = resp.json::<Value>().await {
+                            if let Some(data) = json.get("data").and_then(|d| d.as_array()) {
+                                for item in data {
+                                    if let Some(tid) = item.get("id").and_then(|i| i.as_str()) {
+                                        if let Some(mut sfs) = avail_map_clone.get_mut(tid) {
+                                            if !sfs.contains(&sf_clone) {
+                                                sfs.push(sf_clone.clone());
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
-                }
+                }).await;
             }
         }));
     }
-    for t in tasks { let _ = t.await; }
-    
-    let mut merged_valid = Vec::new();
-    
-    if state.track_regions.len() > 10000 {
-        state.track_regions.clear();
+    for t in tasks {
+        let _ = t.await;
     }
-    
+
     for entry in avail_map.iter() {
         let tid = entry.key();
         let sfs = entry.value();
         let mut ordered = Vec::new();
-        for cand in candidate_sfs { if sfs.contains(cand) { ordered.push(cand.clone()); } }
-        if ordered.is_empty() {
-            ordered = if candidate_sfs.contains(&known_sf.to_string()) { vec![known_sf.to_string()] } else { vec![candidate_sfs[0].clone()] };
+        for cand in candidate_sfs {
+            if sfs.contains(cand) {
+                ordered.push(cand.clone());
+            }
         }
+        if ordered.is_empty() {
+            ordered = if candidate_sfs.contains(&known_sf.to_string()) {
+                vec![known_sf.to_string()]
+            } else {
+                vec![candidate_sfs[0].clone()]
+            };
+        }
+        let pkey = format!("{}|{}", tid, cand_key);
+        COPYRIGHT_PROBE_CACHE.insert(pkey, ordered.clone());
         state.track_regions.insert(tid.clone(), ordered.clone());
-        for s in ordered { if !merged_valid.contains(&s) { merged_valid.push(s); } }
+        for s in ordered {
+            if !merged_valid.contains(&s) {
+                merged_valid.push(s);
+            }
+        }
     }
-    if !merged_valid.is_empty() { *state.last_valid_regions.write().await = merged_valid; }
+    if !merged_valid.is_empty() {
+        *state.last_valid_regions.write().await = merged_valid;
+    }
 }
 
 pub async fn get_webplayback_mv_url(state: &AppState, adam_id: &str, sf: &str, client_mut: Option<String>) -> Result<String, String> {
@@ -2589,16 +2689,27 @@ pub async fn get_webplayback_mv_url(state: &AppState, adam_id: &str, sf: &str, c
     Err(format!("webPlayback 未返回播放列表 ({}, adamId={})", err_msg, adam_id))
 }
 
+static MV_GID_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r#"GROUP-ID="([^"]+)""#).unwrap());
+static MV_URI_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r#"URI="([^"]+)""#).unwrap());
+static MV_RES_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"RESOLUTION=(\d+)x(\d+)").unwrap());
+static MV_BW_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?:AVERAGE-)?BANDWIDTH=(\d+)").unwrap());
+static MV_CODEC_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r#"CODECS="([^"]+)""#).unwrap());
+static MV_AUD_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r#"AUDIO="([^"]+)""#).unwrap());
+static MV_FPS_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"FRAME-RATE=([\d.]+)").unwrap());
+static MV_BYTERANGE_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r#"BYTERANGE="([^"]+)""#).unwrap());
+static ARTIST_SPLIT_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\s*[&,，、]\s*").unwrap());
+static ALBUM_META_CACHE: Lazy<DashMap<String, (Value, Option<Value>)>> = Lazy::new(DashMap::new);
+
 pub fn parse_mv_master_variants(master_text: &str, master_url: &str, adam_id: &str) -> Vec<Value> {
     let lines: Vec<&str> = master_text.lines().map(|l| l.trim()).filter(|l| !l.is_empty()).collect();
     let mut audio_groups: std::collections::HashMap<String, (i32, String)> = std::collections::HashMap::new();
-    
+
     let parsed_master = url::Url::parse(master_url).ok();
-    
+
     for line in &lines {
         if line.starts_with("#EXT-X-MEDIA:") && line.contains("TYPE=AUDIO") {
-            let gid = Regex::new(r#"GROUP-ID="([^"]+)""#).unwrap().captures(line).map_or("".to_string(), |c| c[1].to_string());
-            let uri = Regex::new(r#"URI="([^"]+)""#).unwrap().captures(line).map_or("".to_string(), |c| c[1].to_string());
+            let gid = MV_GID_RE.captures(line).map_or("".to_string(), |c| c[1].to_string());
+            let uri = MV_URI_RE.captures(line).map_or("".to_string(), |c| c[1].to_string());
             if !gid.is_empty() && !uri.is_empty() {
                 let a_url = if let Some(ref base) = parsed_master { base.join(&uri).map(|u| u.to_string()).unwrap_or(uri.clone()) } else { uri.clone() };
                 let mut score = 1;
@@ -2607,28 +2718,28 @@ pub fn parse_mv_master_variants(master_text: &str, master_url: &str, adam_id: &s
             }
         }
     }
-    
+
     let mut default_audio_url = String::new();
     if !audio_groups.is_empty() {
         let mut sorted: Vec<_> = audio_groups.values().collect();
         sorted.sort_by(|a, b| b.0.cmp(&a.0));
         default_audio_url = sorted[0].1.clone();
     }
-    
+
     let mut variants = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for (idx, line) in lines.iter().enumerate() {
         if line.starts_with("#EXT-X-STREAM-INF:") && idx + 1 < lines.len() {
             let nxt = lines[idx + 1];
             if nxt.starts_with('#') { continue; }
-            
+
             let v_url = if let Some(ref base) = parsed_master { base.join(nxt).map(|u| u.to_string()).unwrap_or(nxt.to_string()) } else { nxt.to_string() };
-            
-            let res_m = Regex::new(r"RESOLUTION=(\d+)x(\d+)").unwrap().captures(line);
-            let bw_m = Regex::new(r"(?:AVERAGE-)?BANDWIDTH=(\d+)").unwrap().captures(line);
-            let codec_m = Regex::new(r#"CODECS="([^"]+)""#).unwrap().captures(line);
-            let aud_m = Regex::new(r#"AUDIO="([^"]+)""#).unwrap().captures(line);
-            let fps_m = Regex::new(r"FRAME-RATE=([\d.]+)").unwrap().captures(line);
+
+            let res_m = MV_RES_RE.captures(line);
+            let bw_m = MV_BW_RE.captures(line);
+            let codec_m = MV_CODEC_RE.captures(line);
+            let aud_m = MV_AUD_RE.captures(line);
+            let fps_m = MV_FPS_RE.captures(line);
             
             let bw = bw_m.map_or(0, |c| c[1].parse::<u64>().unwrap_or(0));
             let codecs = codec_m.map_or("avc1".to_string(), |c| c[1].to_string());
@@ -2734,13 +2845,13 @@ pub async fn parse_mv_stream_for_browser(state: &AppState, adam_id: &str, playli
                         else {
                             is_bumper_key = false;
                             if l.contains("com.microsoft.playready") || l.contains("URI=\"data:") {
-                                if let Some(m) = Regex::new(r#"URI="([^"]+)""#).unwrap().captures(l) { wv_uri = m[1].to_string(); }
+                                if let Some(m) = MV_URI_RE.captures(l) { wv_uri = m[1].to_string(); }
                             }
                         }
                     }
                 } else if l.starts_with("#EXT-X-MAP:") {
-                    let m_uri = Regex::new(r#"URI="([^"]+)""#).unwrap().captures(l);
-                    let m_rng = Regex::new(r#"BYTERANGE="([^"]+)""#).unwrap().captures(l);
+                    let m_uri = MV_URI_RE.captures(l);
+                    let m_rng = MV_BYTERANGE_RE.captures(l);
                     if let Some(mu) = m_uri {
                         let mut abs_u_str = mu[1].to_string();
                         if let Some(ref base) = parsed_base_opt {
@@ -2781,10 +2892,31 @@ pub async fn parse_mv_stream_for_browser(state: &AppState, adam_id: &str, playli
     Err("解析 M3U8 失败".to_string())
 }
 
+async fn fetch_m3u8_text_cached(state: &AppState, target_url: &str) -> Option<String> {
+    if let Some(cached) = state.stream_text_cache.lock().await.get(target_url).cloned() {
+        return Some(cached);
+    }
+    if let Ok(resp) = state.safe_apple_request(target_url, |u, host| {
+        let mut req = state.api_client.get(&u).header("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Safari/605.1.15");
+        if !host.is_empty() { req = req.header("X-Target-Host", host); }
+        req
+    }).await {
+        if resp.status().is_success() {
+            if let Ok(text) = resp.text().await {
+                if !text.is_empty() {
+                    state.stream_text_cache.lock().await.put(target_url.to_string(), text.clone());
+                    return Some(text);
+                }
+            }
+        }
+    }
+    None
+}
+
 pub async fn check_hires(state: &AppState, tid: &str, used_sf: &str, master_url: &str, variants: &mut Vec<Value>, compat_key: Option<&str>) -> Result<String, String> {
     let max_sr = variants.iter().filter(|v| v.get("codecs").and_then(|c| c.as_str()).unwrap_or("").to_lowercase() == "alac")
         .filter_map(|v| v.get("sampleRate").and_then(|s| s.as_u64())).max().unwrap_or(0);
-        
+
     if max_sr <= 48000 {
         let mut w_m3u8 = String::new();
         for _ in 0..3 {
@@ -2792,21 +2924,15 @@ pub async fn check_hires(state: &AppState, tid: &str, used_sf: &str, master_url:
             if w_m3u8.starts_with("http") { break; }
             tokio::time::sleep(std::time::Duration::from_millis(800)).await;
         }
-        
+
         let mut new_master = master_url.to_string();
-        
+
         if w_m3u8.starts_with("http") && w_m3u8 != master_url {
-            if let Ok(resp) = state.safe_apple_request(&w_m3u8, |u, host| {
-                let mut req = state.api_client.get(&u);
-                if !host.is_empty() { req = req.header("X-Target-Host", host); }
-                req
-            }).await {
-                if let Ok(w_text) = resp.text().await {
-                    let w_variants = parse_master_variants(state, &w_text, &w_m3u8, 0, false, tid).await;
-                    if !w_variants.is_empty() {
-                        *variants = w_variants;
-                        new_master = w_m3u8.clone();
-                    }
+            if let Some(w_text) = fetch_m3u8_text_cached(state, &w_m3u8).await {
+                let w_variants = parse_master_variants(state, &w_text, &w_m3u8, 0, false, tid).await;
+                if !w_variants.is_empty() {
+                    *variants = w_variants;
+                    new_master = w_m3u8.clone();
                 }
             }
         }
@@ -2865,15 +2991,9 @@ pub async fn parse_master_variants(state: &AppState, master_text: &str, master_u
             }
         }
         if !target_stream.is_empty() {
-            if let Ok(resp) = state.safe_apple_request(&target_stream, |u, host| {
-                let mut req = state.api_client.get(&u).header("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Safari/605.1.15");
-                if !host.is_empty() { req = req.header("X-Target-Host", host); }
-                req
-            }).await {
-                if let Ok(sub_text) = resp.text().await {
-                    for caps in SKD_URI_RE.captures_iter(&sub_text) {
-                        if !is_fake_skd(&caps[1]) { skd_uri = caps[1].to_string(); break; }
-                    }
+            if let Some(sub_text) = fetch_m3u8_text_cached(state, &target_stream).await {
+                for caps in SKD_URI_RE.captures_iter(&sub_text) {
+                    if !is_fake_skd(&caps[1]) { skd_uri = caps[1].to_string(); break; }
                 }
             }
         }
@@ -2955,7 +3075,7 @@ pub fn build_artists_list(artist_str: &str, artists_rel: &[Value], source: &str,
         if !aid.is_empty() || !aname.is_empty() { rel_list.push((aid, aname)); }
     }
     
-    let raw_parts: Vec<&str> = regex::Regex::new(r"\s*[&,，、]\s*").unwrap().split(artist_str).map(|s| s.trim()).filter(|s| !s.is_empty()).collect();
+    let raw_parts: Vec<&str> = ARTIST_SPLIT_RE.split(artist_str).map(|s| s.trim()).filter(|s| !s.is_empty()).collect();
     if !raw_parts.is_empty() {
         let mut out = Vec::new();
         for (idx, part) in raw_parts.iter().enumerate() {
@@ -2975,12 +3095,8 @@ pub async fn resolve_apple(state: Arc<AppState>, q: &str, lightweight: bool, min
     let tid = RESOLVE_TID_RE.captures(raw_q).or_else(|| RESOLVE_NUM_RE.captures(raw_q)).map_or("0".to_string(), |c| c[1].to_string());
     if raw_q.starts_with("http") && raw_q.contains(".m3u8") {
         let mut variants = Vec::new();
-        if let Ok(resp) = state.safe_apple_request(raw_q, |u, host| {
-            let mut req = state.api_client.get(&u);
-            if !host.is_empty() { req = req.header("X-Target-Host", host); }
-            req
-        }).await {
-            if let Ok(m_text) = resp.text().await { variants = parse_master_variants(&state, &m_text, raw_q, 0, false, &tid).await; }
+        if let Some(m_text) = fetch_m3u8_text_cached(&state, raw_q).await {
+            variants = parse_master_variants(&state, &m_text, raw_q, 0, false, &tid).await;
         }
         return Ok(json!({
             "id": tid, "type": "song", "source": format!("apple_{}", default_sf), "title": "", "name": "", "artist": "", "artists": [], "coverUrl": "", "previewVideoUrl": "", "rawUrl": raw_q, "trackCount": 1, "audioTraits": [],
@@ -3165,17 +3281,28 @@ pub async fn resolve_apple(state: Arc<AppState>, q: &str, lightweight: bool, min
         if let Some(alb_id) = alb_rel_list[0].get("id").and_then(|i| i.as_str()) {
             let (lang_param, accept_lang) = resolve_lang_pair(&used_sf, display_lang.as_deref());
             let enc_lang = urlencoding::encode(&lang_param);
-            let alb_url = format!("https://amp-api.music.apple.com/v1/catalog/{}/albums/{}?extend=editorialNotes&include=record-labels&l={}", used_sf, alb_id, enc_lang);
-            if let Ok(resp) = state.safe_apple_request(&alb_url, |u, host| {
-                let mut req = state.api_client.get(&u).header("Authorization", format!("Bearer {}", token)).header("Accept-Language", &accept_lang);
-                if !host.is_empty() { req = req.header("X-Target-Host", host); }
-                req
-            }).await {
-                if let Ok(json) = resp.json::<Value>().await {
-                    if let Some(data) = json.get("data").and_then(|d| d.as_array()) {
-                        if !data.is_empty() { 
-                            alb_rel_attr = data[0].get("attributes").cloned().unwrap_or(alb_rel_attr);
-                            alb_rel_rl_data = data[0].get("relationships").and_then(|r| r.get("record-labels")).and_then(|rl| rl.get("data")).and_then(|d| d.as_array()).and_then(|a| a.get(0)).cloned();
+            let alb_cache_key = format!("{}|{}|{}", used_sf, alb_id, enc_lang);
+            if let Some(cached) = ALBUM_META_CACHE.get(&alb_cache_key) {
+                let (c_attr, c_rl) = cached.clone();
+                alb_rel_attr = c_attr;
+                alb_rel_rl_data = c_rl;
+            } else {
+                let alb_url = format!("https://amp-api.music.apple.com/v1/catalog/{}/albums/{}?extend=editorialNotes&include=record-labels&l={}", used_sf, alb_id, enc_lang);
+                if let Ok(resp) = state.safe_apple_request(&alb_url, |u, host| {
+                    let mut req = state.api_client.get(&u).header("Authorization", format!("Bearer {}", token)).header("Accept-Language", &accept_lang);
+                    if !host.is_empty() { req = req.header("X-Target-Host", host); }
+                    req
+                }).await {
+                    if let Ok(json) = resp.json::<Value>().await {
+                        if let Some(data) = json.get("data").and_then(|d| d.as_array()) {
+                            if !data.is_empty() {
+                                alb_rel_attr = data[0].get("attributes").cloned().unwrap_or(alb_rel_attr);
+                                alb_rel_rl_data = data[0].get("relationships").and_then(|r| r.get("record-labels")).and_then(|rl| rl.get("data")).and_then(|d| d.as_array()).and_then(|a| a.get(0)).cloned();
+                                if ALBUM_META_CACHE.len() > 2000 {
+                                    ALBUM_META_CACHE.clear();
+                                }
+                                ALBUM_META_CACHE.insert(alb_cache_key, (alb_rel_attr.clone(), alb_rel_rl_data.clone()));
+                            }
                         }
                     }
                 }
@@ -3184,7 +3311,7 @@ pub async fn resolve_apple(state: Arc<AppState>, q: &str, lightweight: bool, min
     }
 
     let raw_ed_notes = root_attr.get("editorialNotes").and_then(|e| e.get("standard").or_else(|| e.get("short"))).or_else(|| alb_rel_attr.get("editorialNotes").and_then(|e| e.get("standard").or_else(|| e.get("short")))).and_then(|s| s.as_str()).unwrap_or("");
-    let clean_ed_notes = Regex::new(r"<[^>]+>").unwrap().replace_all(raw_ed_notes, "").lines().map(|l| l.trim()).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n");
+    let clean_ed_notes = TAG_RE.replace_all(raw_ed_notes, "").lines().map(|l| l.trim()).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n");
     let resolved_upc = root_attr.get("upc").or_else(|| alb_rel_attr.get("upc")).cloned().unwrap_or(json!(""));
     let resolved_copyright = root_attr.get("copyright").or_else(|| alb_rel_attr.get("copyright")).cloned().unwrap_or(json!(""));
     let artwork = root_attr.get("artwork").and_then(|a| a.get("url")).and_then(|u| u.as_str()).map(|s| s.replace("{w}", "300").replace("%7Bw%7D", "300").replace("{h}", "300").replace("%7Bh%7D", "300").replace("{f}", "jpg").replace("%7Bf%7D", "jpg").replace("{c}", "").replace("%7Bc%7D", "")).unwrap_or_default();
@@ -3288,7 +3415,18 @@ pub async fn resolve_apple(state: Arc<AppState>, q: &str, lightweight: bool, min
         let preview_url = if !previews.is_empty() { previews[0].get("url").and_then(|u| u.as_str()).unwrap_or("").to_string() } else { "".to_string() };
         let preview_hls_url = if !previews.is_empty() { previews[0].get("hlsUrl").and_then(|u| u.as_str()).unwrap_or("").to_string() } else { "".to_string() };
         
+        let t_name = attr.get("name").cloned().unwrap_or_else(|| json!(format!("Track {}", tid)));
+        let t_num = attr.get("trackNumber").cloned().unwrap_or(json!(idx + 1));
+        let t_title_str = t_name.as_str().unwrap_or("");
+        let t_artist_str = attr.get("artistName").or_else(|| root_attr.get("artistName")).and_then(|v| v.as_str()).unwrap_or("");
+        let t_album_str = attr.get("albumName").unwrap_or(&root_album_name).as_str().unwrap_or("");
+        let has_apple_lyrics = attr.get("hasLyrics").and_then(|b| b.as_bool()).unwrap_or(true);
+        let skip_lyrics = lyric_lang == "__skip__";
+        let need_lyrics = !lightweight && !skip_lyrics && (lyric_api.is_some() || has_apple_lyrics);
+
         let mut variants = Vec::new();
+        let mut t_lyrics = String::new();
+        let mut t_ttml = String::new();
         if !lightweight {
             if ttype == "music-videos" || used_kind == "music-videos" {
                 let mv_master_url = if let Some(ck) = compat_key_ref {
@@ -3297,12 +3435,8 @@ pub async fn resolve_apple(state: Arc<AppState>, q: &str, lightweight: bool, min
                     get_webplayback_mv_url(&state, tid, &used_sf, client_mut.clone()).await.unwrap_or_else(|_| if !master_url.is_empty() { master_url.clone() } else { preview_hls_url.clone() })
                 };
                 if !mv_master_url.is_empty() {
-                    if let Ok(resp) = state.safe_apple_request(&mv_master_url, |u, host| {
-                        let mut req = state.api_client.get(&u).header("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Safari/605.1.15");
-                        if !host.is_empty() { req = req.header("X-Target-Host", host); }
-                        req
-                    }).await {
-                        if let Ok(mv_text) = resp.text().await { variants = parse_mv_master_variants(&mv_text, &mv_master_url, tid); }
+                    if let Some(mv_text) = fetch_m3u8_text_cached(&state, &mv_master_url).await {
+                        variants = parse_mv_master_variants(&mv_text, &mv_master_url, tid);
                     }
                 }
                 if variants.is_empty() && !preview_url.is_empty() {
@@ -3314,46 +3448,56 @@ pub async fn resolve_apple(state: Arc<AppState>, q: &str, lightweight: bool, min
                 let root_traits = root_attr.get("audioTraits").and_then(|t| t.as_array()).cloned().unwrap_or_default();
                 let has_hires_trait = if !track_traits.is_empty() { track_traits.iter().any(|v| v.as_str() == Some("hi-res-lossless")) } else { root_traits.iter().any(|v| v.as_str() == Some("hi-res-lossless")) };
                 let is_hires_target = if min_rate == -1 { false } else { has_hires_trait };
-                
-                if force_m3u8 || (master_url.is_empty() && is_hires_target) {
-                    let w_m3u8 = check_m3u8(&state, tid, &used_sf, compat_key_ref).await;
-                    if w_m3u8.starts_with("http") { master_url = w_m3u8; }
-                }
-                
-                let mut m_text = String::new();
-                if !master_url.is_empty() {
-                    if let Ok(resp) = state.safe_apple_request(&master_url, |u, host| {
-                        let mut req = state.api_client.get(&u);
-                        if !host.is_empty() { req = req.header("X-Target-Host", host); }
-                        req
-                    }).await {
-                        if let Ok(text) = resp.text().await {
+
+                let resolve_variants_fut = async {
+                    let mut m_url = master_url.clone();
+                    let mut local_variants = Vec::new();
+                    if force_m3u8 || (m_url.is_empty() && is_hires_target) {
+                        let w_m3u8 = check_m3u8(&state, tid, &used_sf, compat_key_ref).await;
+                        if w_m3u8.starts_with("http") { m_url = w_m3u8; }
+                    }
+                    let mut m_text = String::new();
+                    if !m_url.is_empty() {
+                        if let Some(text) = fetch_m3u8_text_cached(&state, &m_url).await {
                             m_text = text;
                             let req_sr = if !force_m3u8 && is_hires_target { 48000 } else { 0 };
-                            variants = parse_master_variants(&state, &m_text, &master_url, req_sr, false, tid).await;
+                            local_variants = parse_master_variants(&state, &m_text, &m_url, req_sr, false, tid).await;
                         }
                     }
-                }
-                
-                if !force_m3u8 && is_hires_target {
-                    master_url = check_hires(&state, tid, &used_sf, &master_url, &mut variants, compat_key_ref).await?;
-                    if variants.is_empty() && !m_text.is_empty() { variants = parse_master_variants(&state, &m_text, &master_url, 0, false, tid).await; }
+                    if !force_m3u8 && is_hires_target {
+                        m_url = check_hires(&state, tid, &used_sf, &m_url, &mut local_variants, compat_key_ref).await?;
+                        if local_variants.is_empty() && !m_text.is_empty() {
+                            local_variants = parse_master_variants(&state, &m_text, &m_url, 0, false, tid).await;
+                        }
+                    }
+                    Ok::<(String, Vec<Value>), String>((m_url, local_variants))
+                };
+
+                if need_lyrics && !is_atmos {
+                    let lyrics_fut = get_lyrics(&state, tid, &used_sf, no_trans, lyric_lang, lyric_api.as_deref(), t_title_str, t_artist_str, t_album_str, has_apple_lyrics, false, client_mut.as_deref(), compat_key_ref);
+                    let (var_res, lrc_pair) = tokio::join!(resolve_variants_fut, lyrics_fut);
+                    let (new_master, new_variants) = var_res?;
+                    master_url = new_master;
+                    variants = new_variants;
+                    t_lyrics = lrc_pair.0;
+                    t_ttml = lrc_pair.1;
+                } else {
+                    let (new_master, new_variants) = resolve_variants_fut.await?;
+                    master_url = new_master;
+                    variants = new_variants;
+                    if need_lyrics {
+                        let has_atmos_variant = variants.iter().any(|v| {
+                            let c = v.get("codecs").and_then(|s| s.as_str()).unwrap_or("").to_lowercase();
+                            c == "ec-3" || c == "ec3"
+                        });
+                        let use_spatial_offset = is_atmos && has_atmos_variant;
+                        let lrc_pair = get_lyrics(&state, tid, &used_sf, no_trans, lyric_lang, lyric_api.as_deref(), t_title_str, t_artist_str, t_album_str, has_apple_lyrics, use_spatial_offset, client_mut.as_deref(), compat_key_ref).await;
+                        t_lyrics = lrc_pair.0;
+                        t_ttml = lrc_pair.1;
+                    }
                 }
             }
         }
-        
-        let t_name = attr.get("name").cloned().unwrap_or_else(|| json!(format!("Track {}", tid)));
-        let t_num = attr.get("trackNumber").cloned().unwrap_or(json!(idx + 1));
-        let t_title_str = t_name.as_str().unwrap_or("");
-        let t_artist_str = attr.get("artistName").or_else(|| root_attr.get("artistName")).and_then(|v| v.as_str()).unwrap_or("");
-        let t_album_str = attr.get("albumName").unwrap_or(&root_album_name).as_str().unwrap_or("");
-        let has_apple_lyrics = attr.get("hasLyrics").and_then(|b| b.as_bool()).unwrap_or(true);
-        let has_atmos_variant = variants.iter().any(|v| {
-            let c = v.get("codecs").and_then(|s| s.as_str()).unwrap_or("").to_lowercase();
-            c == "ec-3" || c == "ec3"
-        });
-        let use_spatial_offset = is_atmos && has_atmos_variant;
-        let (t_lyrics, t_ttml) = if !lightweight && (lyric_api.is_some() || has_apple_lyrics) { get_lyrics(&state, tid, &used_sf, no_trans, lyric_lang, lyric_api.as_deref(), t_title_str, t_artist_str, t_album_str, has_apple_lyrics, use_spatial_offset, client_mut.as_deref(), compat_key_ref).await } else { (String::new(), String::new()) };
         
         let t_genre = attr.get("genreNames").or_else(|| root_attr.get("genreNames")).and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|s| s.as_str()).collect::<Vec<_>>().join(" / ")).unwrap_or_default();
         let mut t_record_label_str = attr.get("recordLabel").and_then(|v| v.as_str()).unwrap_or("").to_string();

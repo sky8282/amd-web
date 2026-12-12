@@ -483,11 +483,16 @@ pub async fn parse(
     });
 
     let no_trans = params.get("no_trans").map(|v| v == "1").unwrap_or(false);
-    let lyric_lang = params
-        .get("lyric_lang")
-        .map(|v| v.trim().to_lowercase())
-        .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| "cn".to_string());
+    let skip_lyrics = params.get("skip_lyrics").map(|v| v == "1").unwrap_or(false);
+    let lyric_lang = if skip_lyrics {
+        "__skip__".to_string()
+    } else {
+        params
+            .get("lyric_lang")
+            .map(|v| v.trim().to_lowercase())
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| "cn".to_string())
+    };
     let lyric_api = params
         .get("lyric_api")
         .map(|v| v.trim().to_string())

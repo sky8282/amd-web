@@ -168,9 +168,12 @@ export async function getAlbumDetails(item, lightweight = true, minRate = 0, for
     const enableTrans = document.getElementById('set_lyric_trans')?.checked ?? true;
     const lyricLang = (document.getElementById('set_lyric_lang')?.value || localStorage.getItem('set_lyric_lang') || 'cn').trim().toLowerCase() || 'cn';
     const lyricApi = (document.getElementById('set_lyric_api')?.value ?? localStorage.getItem('set_lyric_api') ?? '').trim();
+    const embedLrcOn = (document.getElementById('set_embed_lyrics_switch')?.checked ?? true) && (document.getElementById('meta_lyrics')?.checked !== false);
+    const saveLrcOn = document.getElementById('set_save_local')?.checked ?? false;
+    const skipLyrics = !lightweight && !embedLrcOn && !saveLrcOn;
     const clientMut = localStorage.getItem('set_media_user_token') || '';
     const metaLang = getMetaLang();
-    const extraParams = '\x26sf=' + encodeURIComponent(sf) + (activeRegions ? ('\x26regions=' + encodeURIComponent(activeRegions)) : '') + (minRate !== 0 ? ('\x26min_rate=' + minRate) : '') + (forceM3u8 ? '\x26check_m3u8=1' : '') + (!enableTrans ? '\x26no_trans=1' : '') + '\x26lyric_lang=' + encodeURIComponent(lyricLang) + (lyricApi ? ('\x26lyric_api=' + encodeURIComponent(lyricApi)) : '') + (clientMut ? ('\x26mut=' + encodeURIComponent(clientMut)) : '') + (quality ? ('\x26quality=' + encodeURIComponent(quality)) : '') + (metaLang ? ('\x26lang=' + encodeURIComponent(metaLang)) : '');
+    const extraParams = '\x26sf=' + encodeURIComponent(sf) + (activeRegions ? ('\x26regions=' + encodeURIComponent(activeRegions)) : '') + (minRate !== 0 ? ('\x26min_rate=' + minRate) : '') + (forceM3u8 ? '\x26check_m3u8=1' : '') + (skipLyrics ? '\x26skip_lyrics=1' : '') + (!enableTrans ? '\x26no_trans=1' : '') + '\x26lyric_lang=' + encodeURIComponent(lyricLang) + (lyricApi ? ('\x26lyric_api=' + encodeURIComponent(lyricApi)) : '') + (clientMut ? ('\x26mut=' + encodeURIComponent(clientMut)) : '') + (quality ? ('\x26quality=' + encodeURIComponent(quality)) : '') + (metaLang ? ('\x26lang=' + encodeURIComponent(metaLang)) : '');
     const compatKey = getCompatApiKey();
     const fetchOpts = compatKey ? { headers: { 'X-Compat-Key': compatKey } } : undefined;
     const response = await fetch('/api/parse?q=' + encodeURIComponent(item.rawUrl || item.id) + '\x26lightweight=' + lwParam + extraParams, fetchOpts);
@@ -1182,8 +1185,8 @@ async function downloadSingleTrackInternal(item, trackData, trackTitle, dlUrl, p
         let usedDirectWrite = false;
         
         if (isSingleFileStationReq) {
-            const { downloadRadio, fetchMaster } = await import('/assets/mv/engine.mjs');
-            const { parseMaster } = await import('/assets/mv/hls.mjs');
+            const { downloadRadio, fetchMaster } = await import('/assets/mv/engine.mjs?v=0.0.6');
+            const { parseMaster } = await import('/assets/mv/hls.mjs?v=0.0.2');
             
             let mvId = trackData.id || item.id;
             const sf = item.source ? item.source.replace('apple_', '') : getCurrentRegion();
@@ -1719,8 +1722,8 @@ export async function startAlbumBrowserDownload(item, buttonElement, quality = '
                 };
 
                 if (isSingleFileStation) {
-                    const { downloadRadio, fetchMaster } = await import('/assets/mv/engine.mjs');
-                    const { parseMaster, recommendedAudio } = await import('/assets/mv/hls.mjs');
+                    const { downloadRadio, fetchMaster } = await import('/assets/mv/engine.mjs?v=0.0.4');
+                    const { parseMaster, recommendedAudio } = await import('/assets/mv/hls.mjs?v=0.0.2');
                     
                     let masterUrlStr = '';
                     let masterBodyStr = '';
@@ -1935,8 +1938,8 @@ export async function startAlbumBrowserDownload(item, buttonElement, quality = '
                         }
                     }
                 } else {
-                    const { fetchMaster, downloadMV } = await import('/assets/mv/engine.mjs');
-                    const { parseMaster, recommendedAudio } = await import('/assets/mv/hls.mjs');
+                    const { fetchMaster, downloadMV } = await import('/assets/mv/engine.mjs?v=0.0.6');
+                    const { parseMaster, recommendedAudio } = await import('/assets/mv/hls.mjs?v=0.0.2');
                         
                     const clientMut = localStorage.getItem('set_media_user_token') || '';
                     const fm = await fetchMaster(mvId, sf, new AbortController().signal, clientMut);
@@ -2186,6 +2189,94 @@ export async function startAlbumBrowserDownload(item, buttonElement, quality = '
             });
             const totalDiscs = Math.max(1, ...filteredTracks.map(t => t.disk_number || t.disc_number || t.discNumber || 1));
 
+            const preCheckTrackFmt = document.getElementById('set_track_format')?.value || "{disc}-{track}. {title}";
+            const preCheckFolderFmt = document.getElementById('set_folder_format')?.value || "{artist}/{album}";
+            if (
+                albumDirHandleForError &&
+                fullItem.type !== 'station' &&
+                fullItem.type !== 'song' &&
+                !/\{codec\}/i.test(preCheckTrackFmt) &&
+                !/\{isrc\}/i.test(preCheckFolderFmt)
+            ) {
+                const safeStr = (str) => String(str || '').replace(/[\\/:*?"<>|\r\n]+/g, '_').trim().replace(/[\s._]+$/g, '');
+                const preArtist = safeStr(fullItem.artist || fullItem.fullArtist || '未知歌手');
+                const preAlbum = safeStr(fullItem.name || fullItem.fullTitle || fullItem.album || '未知专辑');
+                const convertFlacEnabled = (document.getElementById('set_convert_flac')?.checked ?? (localStorage.getItem('set_convert_flac') === 'true')) === true;
+                const needIsrc = /\{isrc\}/i.test(preCheckTrackFmt);
+                const discDirMap = new Map();
+                const existsFlags = await Promise.all(pendingIndices.map(async (idx) => {
+                    const t = filteredTracks[idx];
+                    if (!t || t.type === 'video' || t.type === 'music-video') return false;
+                    const isrcVal = t.isrc || fullItem.isrc || '';
+                    if (needIsrc && !isrcVal) return false;
+                    let ext = '.m4a';
+                    if (convertFlacEnabled && quality !== 'atmos') {
+                        const traits = Array.isArray(t.audioTraits) ? t.audioTraits : [];
+                        const isLosslessEligible = traits.includes('lossless') || traits.includes('hi-res-lossless') || (!isPlaylist && isAlbumHires);
+                        if (!isLosslessEligible) return false;
+                        ext = '.flac';
+                    }
+                    const dNum = t.diskNumber || t.disk_number || t.discNumber || 1;
+                    const tNum = trackDiscIndex[idx];
+                    const tTotal = discCounts[dNum] || fullItem.trackCount || filteredTracks.length;
+                    const yearVal = (fullItem.releaseDate || t.releaseDate || '').substring(0, 10);
+                    const upcVal = t.upc || fullItem.upc || '';
+                    const cleanName = t.title || t.name || fullItem.fullTitle || fullItem.name || ('Track_' + String(tNum).padStart(2, '0'));
+                    const rawTitleVal = (filteredTracks.length > 1 || totalDiscs > 1) ? (String(tNum).padStart(2, '0') + '. ' + cleanName) : cleanName;
+                    let customName = preCheckTrackFmt
+                        .replace(/{disc}/gi, String(dNum))
+                        .replace(/{track}/gi, String(tNum).padStart(2, '0'))
+                        .replace(/{title}/gi, t.title || t.name || fullItem.title || rawTitleVal)
+                        .replace(/{artist}/gi, preArtist)
+                        .replace(/{album}/gi, preAlbum)
+                        .replace(/{year}/gi, yearVal)
+                        .replace(/{upc}/gi, upcVal)
+                        .replace(/{isrc}/gi, isrcVal)
+                        .replace(/{trackCount}/gi, String(tTotal));
+                    if (t.contentRating === 'explicit') {
+                        customName = customName.replace(/\{explicit\}/gi, 'E');
+                    } else {
+                        customName = customName.replace(/\(\s*\{explicit\}\s*\)/gi, '').replace(/\{explicit\}/gi, '').trim();
+                    }
+                    const safeName = safeStr(customName) || 'Apple_Music_Track';
+                    const fileName = safeName.endsWith(ext) ? safeName : (safeName + ext);
+                    try {
+                        let dirHandle = albumDirHandleForError;
+                        if (totalDiscs > 1) {
+                            if (!discDirMap.has(dNum)) {
+                                discDirMap.set(dNum, albumDirHandleForError.getDirectoryHandle(`CD${dNum}`).catch(() => null));
+                            }
+                            dirHandle = await discDirMap.get(dNum);
+                            if (!dirHandle) return false;
+                        }
+                        const fh = await dirHandle.getFileHandle(fileName);
+                        const f = await fh.getFile();
+                        return !!(f && f.size > 0);
+                    } catch (e) {
+                        return false;
+                    }
+                }));
+                const remaining = [];
+                for (let k = 0; k < pendingIndices.length; k++) {
+                    if (existsFlags[k]) {
+                        successCount++;
+                    } else {
+                        remaining.push(pendingIndices[k]);
+                    }
+                }
+                pendingIndices = remaining;
+                if (successCount > 0) {
+                    ui.updateToastProgress({
+                        status: 'running',
+                        albumName: albumTitle,
+                        completedTracks: successCount,
+                        totalTracks: filteredTracks.length,
+                        trackName: `已跳过 ${successCount} 首本地已存在曲目`,
+                        percent: Math.round((successCount / filteredTracks.length) * 100)
+                    });
+                }
+            }
+
             const preloadTasks = new Array(filteredTracks.length);
 
             const prepareTrackAt = (i) => {
@@ -2262,7 +2353,8 @@ export async function startAlbumBrowserDownload(item, buttonElement, quality = '
                 }
 
                 const kickPreload = () => {
-                    const lookahead = Math.min(2, pendingIndices.length);
+                    if (isDownloadCancelled) return;
+                    const lookahead = Math.min(6, pendingIndices.length);
                     for (let k = 0; k < lookahead; k++) {
                         const nextIdx = pendingIndices[k];
                         if (!preloadTasks[nextIdx]) {
@@ -2309,8 +2401,8 @@ export async function startAlbumBrowserDownload(item, buttonElement, quality = '
                                 let mvFinalFileName = '';
                                 let mvCreatedFile = false;
                                 try {
-                                    const { parseMaster, recommendedAudio } = await import('/assets/mv/hls.mjs');
-                                    const { fetchMaster, downloadMV } = await import('/assets/mv/engine.mjs');
+                                    const { parseMaster, recommendedAudio } = await import('/assets/mv/hls.mjs?v=0.0.2');
+                                    const { fetchMaster, downloadMV } = await import('/assets/mv/engine.mjs?v=0.0.4');
                                     
                                     let mvId = heavyTrack.id;
                                     if (!mvId || mvId.startsWith('direct_')) {

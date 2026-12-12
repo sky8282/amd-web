@@ -70,6 +70,9 @@ async fn main() {
     tokio::spawn(async move {
         station::run_warmer(amp_clone, std::time::Duration::from_secs(60)).await;
     });
+    tokio::spawn(async {
+        rinha::warmup().await;
+    });
 
     axum::serve(listener, app).await.unwrap();
 }

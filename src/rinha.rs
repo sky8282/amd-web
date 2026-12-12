@@ -2,7 +2,7 @@ use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::process::Stdio;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
@@ -42,8 +42,37 @@ struct WorkerProc {
 const WORKER_POOL_SIZE: usize = 3;
 static WORKER_POOL: Lazy<Vec<Mutex<Option<WorkerProc>>>> =
     Lazy::new(|| (0..WORKER_POOL_SIZE).map(|_| Mutex::new(None)).collect());
-static POOL_RR: AtomicUsize = AtomicUsize::new(0);
+static FREE_SLOTS: Lazy<std::sync::Mutex<Vec<usize>>> =
+    Lazy::new(|| std::sync::Mutex::new((0..WORKER_POOL_SIZE).collect()));
+static SLOT_SEM: Lazy<tokio::sync::Semaphore> =
+    Lazy::new(|| tokio::sync::Semaphore::new(WORKER_POOL_SIZE));
 static REQ_ID: AtomicU64 = AtomicU64::new(1);
+
+struct SlotLease {
+    slot: usize,
+    _permit: tokio::sync::SemaphorePermit<'static>,
+}
+
+impl Drop for SlotLease {
+    fn drop(&mut self) {
+        if let Ok(mut free) = FREE_SLOTS.lock() {
+            free.push(self.slot);
+        }
+    }
+}
+
+async fn acquire_slot() -> Result<SlotLease, String> {
+    let permit = SLOT_SEM
+        .acquire()
+        .await
+        .map_err(|_| "rinha 进程池不可用".to_string())?;
+    let slot = FREE_SLOTS
+        .lock()
+        .map_err(|_| "rinha 进程池锁异常".to_string())?
+        .pop()
+        .ok_or_else(|| "rinha 进程池无可用槽位".to_string())?;
+    Ok(SlotLease { slot, _permit: permit })
+}
 
 fn locate_worker_script() -> Result<PathBuf, String> {
     if let Ok(p) = std::env::var("RINHA_WORKER_SCRIPT") {
@@ -117,6 +146,45 @@ async fn roundtrip(proc: &mut WorkerProc, payload: &str) -> Result<String, Strin
     Ok(line)
 }
 
+pub async fn warmup() {
+    if locate_worker_script().is_err() {
+        return;
+    }
+    let ping_json = serde_json::json!({
+        "id": 0,
+        "op": "ping",
+    })
+    .to_string();
+    let mut leases = Vec::with_capacity(WORKER_POOL_SIZE);
+    for _ in 0..WORKER_POOL_SIZE {
+        match acquire_slot().await {
+            Ok(lease) => leases.push(lease),
+            Err(_) => break,
+        }
+    }
+    let mut tasks = Vec::with_capacity(leases.len());
+    for lease in leases {
+        let payload = ping_json.clone();
+        tasks.push(tokio::spawn(async move {
+            let _lease = lease;
+            let mut guard = WORKER_POOL[_lease.slot].lock().await;
+            if guard.is_some() {
+                return;
+            }
+            if let Ok(mut proc) = spawn_worker().await {
+                if roundtrip(&mut proc, &payload).await.is_ok() {
+                    *guard = Some(proc);
+                } else {
+                    let _ = proc.child.kill().await;
+                }
+            }
+        }));
+    }
+    for t in tasks {
+        let _ = t.await;
+    }
+}
+
 pub async fn derive_key(
     content_key: &str,
     device_id: &str,
@@ -131,8 +199,8 @@ pub async fn derive_key(
     })
     .to_string();
 
-    let slot = POOL_RR.fetch_add(1, Ordering::Relaxed) % WORKER_POOL.len();
-    let mut guard = WORKER_POOL[slot].lock().await;
+    let lease = acquire_slot().await?;
+    let mut guard = WORKER_POOL[lease.slot].lock().await;
     for attempt in 0..2 {
         if guard.is_none() {
             *guard = Some(spawn_worker().await?);
@@ -143,7 +211,9 @@ pub async fn derive_key(
                 let resp: WorkerResp = serde_json::from_str(line.trim())
                     .map_err(|e| format!("解析 rinha_worker 返回失败: {} (raw={})", e, line.trim()))?;
                 if resp.id != Some(id) {
-                    *guard = None;
+                    if let Some(mut dead) = guard.take() {
+                        let _ = dead.child.kill().await;
+                    }
                     if attempt == 0 {
                         continue;
                     }

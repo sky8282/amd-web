@@ -8,7 +8,7 @@
     if (global.m3u8_segments) return global.m3u8_segments;
     const el = typeof document !== 'undefined' ? document.getElementById('downloadThreadCount') : null;
     const tracksParallel = el ? Math.max(1, parseInt(el.value, 10) || 3) : 3;
-    return Math.max(4, Math.min(12, Math.floor(20 / tracksParallel)));
+    return Math.max(4, Math.min(12, Math.floor(24 / tracksParallel)));
   };
   const KEEP_SAVED_MS = 10 * 60 * 1000;
   const STALE_MS = 60 * 60 * 1000;
@@ -641,7 +641,7 @@
     const elThreads = typeof document !== 'undefined' ? document.getElementById('downloadThreadCount') : null;
     const tracksParallel = elThreads ? Math.max(1, parseInt(elThreads.value, 10) || 3) : 3;
     const reqThreads = Math.max(1, Math.min(12, Number(threads || concurrent) || getDynamicConcurrency()));
-    const safePerTrack = Math.max(2, Math.min(reqThreads, Math.ceil(12 / tracksParallel)));
+    const safePerTrack = Math.max(2, Math.min(reqThreads, Math.ceil(24 / tracksParallel)));
     const concurrency = track.hasByteRanges ? Math.min(safePerTrack, Math.max(1, pieces.length - 1)) : 1;
 
     const isContiguous = !track.hasByteRanges || (

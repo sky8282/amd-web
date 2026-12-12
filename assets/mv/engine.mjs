@@ -1,4 +1,4 @@
-import { parseMedia, fetchResource, parseMaster, recommendedAudio } from '/assets/mv/hls.mjs';
+import { parseMedia, fetchResource, parseMaster, recommendedAudio } from '/assets/mv/hls.mjs?v=0.0.2';
 import { BrowserCaptions } from '/assets/mv/captions.mjs';
 import { requestLicense } from '/assets/mv/station.mjs';
 
@@ -127,7 +127,7 @@ function sanitizeAndInjectPSSH(buffer, kidHex) {
 
 export class Core {
   constructor() {
-    this.worker = new Worker('/assets/mv/worker.js', { type: 'module' }); this.pending = new Map(); this.next = 0;
+    this.worker = new Worker('/assets/mv/worker.js?v=0.0.3', { type: 'module' }); this.pending = new Map(); this.next = 0;
     this.worker.onmessage = ({ data }) => {
       const p = this.pending.get(data.id); if (!p) return;
       this.pending.delete(data.id); data.error ? p.reject(new Error(data.error)) : p.resolve(data.result);

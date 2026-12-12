@@ -1,11 +1,13 @@
 use crate::state::AppState;
 use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE, URL_SAFE_NO_PAD};
 use base64::Engine as _;
+use dashmap::mapref::entry::Entry;
 use dashmap::DashMap;
 use once_cell::sync::Lazy;
 use reqwest::Client;
 use serde_json::{json, Value};
 use std::time::Duration;
+use tokio::sync::watch;
 
 const FIXED_KEY_URI: &str = "skd://itunes.apple.com/P000000000/s1/e1";
 const DEFAULT_COMPAT_BASE: &str = "https://wm.wol.moe";
@@ -313,6 +315,44 @@ static M3U8_URL_RE: Lazy<regex::Regex> =
 
 static DEVICE_ID_CACHE: Lazy<DashMap<String, String>> = Lazy::new(DashMap::new);
 static KEY_CACHE: Lazy<DashMap<String, String>> = Lazy::new(DashMap::new);
+static KEY_INFLIGHT: Lazy<DashMap<String, watch::Receiver<Option<(u16, String)>>>> = Lazy::new(DashMap::new);
+static M3U8_INFLIGHT: Lazy<DashMap<String, watch::Receiver<Option<String>>>> = Lazy::new(DashMap::new);
+
+struct KeyInflightGuard {
+    key: String,
+    tx: watch::Sender<Option<(u16, String)>>,
+}
+
+impl KeyInflightGuard {
+    fn finish(self, res: (u16, String)) -> (u16, String) {
+        let _ = self.tx.send(Some(res.clone()));
+        res
+    }
+}
+
+impl Drop for KeyInflightGuard {
+    fn drop(&mut self) {
+        KEY_INFLIGHT.remove(&self.key);
+    }
+}
+
+struct M3u8InflightGuard {
+    key: String,
+    tx: watch::Sender<Option<String>>,
+}
+
+impl M3u8InflightGuard {
+    fn finish(self, res: String) -> String {
+        let _ = self.tx.send(Some(res.clone()));
+        res
+    }
+}
+
+impl Drop for M3u8InflightGuard {
+    fn drop(&mut self) {
+        M3U8_INFLIGHT.remove(&self.key);
+    }
+}
 
 static CONFIG_DEVICE_ID: Lazy<String> = Lazy::new(|| {
     if let Ok(env_id) = std::env::var("WRAPPER_DEVICE_ID") {
@@ -503,106 +543,139 @@ pub async fn check_m3u8(state: &AppState, adam_id: &str, sf: &str, compat_key: O
         return String::new();
     }
 
-    if let Some(ck) = compat_key.map(str::trim).filter(|s| !s.is_empty()) {
-        let (base, token) = parse_compat_endpoint(ck);
-        if token.is_empty() {
-            return String::new();
+    let compat_clean = compat_key.map(str::trim).filter(|s| !s.is_empty());
+    let cache_key = match compat_clean {
+        Some(ck) => format!("compat|{}|{}", ck, adam_str),
+        None => adam_str.to_string(),
+    };
+
+    let guard = loop {
+        if let Some(cached) = state.m3u8_cache.get(&cache_key) {
+            return cached.clone();
         }
-        let url = format!(
-            "{}{}?adamId={}",
-            base,
-            WRAPPER_M3U8_PATH,
-            urlencoding::encode(adam_str)
-        );
-        let Ok(resp) = state
-            .stream_client
-            .get(&url)
-            .header("Authorization", format!("Bearer {}", token))
-            .timeout(Duration::from_secs(30))
-            .send()
-            .await
-        else {
-            return String::new();
+        let existing = match M3U8_INFLIGHT.entry(cache_key.clone()) {
+            Entry::Occupied(e) => Some(e.get().clone()),
+            Entry::Vacant(e) => {
+                let (tx, rx) = watch::channel(None);
+                e.insert(rx);
+                break M3u8InflightGuard {
+                    key: cache_key.clone(),
+                    tx,
+                };
+            }
         };
-        if !resp.status().is_success() {
-            return String::new();
+        if let Some(mut rx) = existing {
+            if let Ok(val) = rx.wait_for(|v| v.is_some()).await {
+                if let Some(res) = val.as_ref().cloned() {
+                    return res;
+                }
+            }
         }
-        let Ok(text) = resp.text().await else {
-            return String::new();
-        };
+    };
+
+    let found = check_m3u8_uncached(state, adam_str, sf, compat_clean, &cache_key).await;
+    guard.finish(found)
+}
+
+async fn check_m3u8_uncached(
+    state: &AppState,
+    adam_str: &str,
+    sf: &str,
+    compat_clean: Option<&str>,
+    cache_key: &str,
+) -> String {
+    let extract_m3u8 = |text: &str| -> Option<String> {
         let trimmed = text.trim();
         if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("none") {
-            return String::new();
+            return None;
         }
         if let Ok(v) = serde_json::from_str::<Value>(trimmed) {
             if v.get("code").and_then(|c| c.as_i64()).unwrap_or(0) != 0 {
-                return String::new();
+                return None;
             }
             let root = v.get("data").unwrap_or(&v);
             if let Some(m3u8) = pick_str(root, &["m3u8", "url", "hlsUrl", "streamUrl"]) {
                 if m3u8.contains(".m3u8") {
-                    return m3u8.to_string();
+                    return Some(m3u8.to_string());
                 }
             }
         }
         if let Some(caps) = M3U8_URL_RE.captures(trimmed) {
-            return caps[1].to_string();
+            return Some(caps[1].to_string());
         }
         if trimmed.contains(".m3u8") {
-            return trimmed.to_string();
+            return Some(trimmed.to_string());
         }
-        return String::new();
-    }
+        None
+    };
 
-    for addr in state.get_candidate_ports(adam_str, sf, "").await {
-        let base = normalize_base_url(&addr);
-        let url = format!(
-            "{}{}?adamId={}",
-            base,
-            WRAPPER_M3U8_PATH,
-            urlencoding::encode(adam_str)
-        );
+    let mut found = String::new();
 
-        let Ok(resp) = WRAPPER_HTTP
-            .get(&url)
-            .timeout(Duration::from_secs(30))
-            .send()
-            .await
-        else {
-            continue;
-        };
-        if !resp.status().is_success() {
-            continue;
+    if let Some(ck) = compat_clean {
+        let (base, token) = parse_compat_endpoint(ck);
+        if !token.is_empty() {
+            let url = format!(
+                "{}{}?adamId={}",
+                base,
+                WRAPPER_M3U8_PATH,
+                urlencoding::encode(adam_str)
+            );
+            if let Ok(resp) = state
+                .stream_client
+                .get(&url)
+                .header("Authorization", format!("Bearer {}", token))
+                .timeout(Duration::from_secs(30))
+                .send()
+                .await
+            {
+                if resp.status().is_success() {
+                    if let Ok(text) = resp.text().await {
+                        if let Some(m3u8) = extract_m3u8(&text) {
+                            found = m3u8;
+                        }
+                    }
+                }
+            }
         }
-        let Ok(text) = resp.text().await else {
-            continue;
-        };
-        let trimmed = text.trim();
-        if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("none") {
-            continue;
-        }
+    } else {
+        for addr in state.get_candidate_ports(adam_str, sf, "").await {
+            let base = normalize_base_url(&addr);
+            let url = format!(
+                "{}{}?adamId={}",
+                base,
+                WRAPPER_M3U8_PATH,
+                urlencoding::encode(adam_str)
+            );
 
-        if let Ok(v) = serde_json::from_str::<Value>(trimmed) {
-            if v.get("code").and_then(|c| c.as_i64()).unwrap_or(0) != 0 {
+            let Ok(resp) = WRAPPER_HTTP
+                .get(&url)
+                .timeout(Duration::from_secs(30))
+                .send()
+                .await
+            else {
+                continue;
+            };
+            if !resp.status().is_success() {
                 continue;
             }
-            let root = v.get("data").unwrap_or(&v);
-            if let Some(m3u8) = pick_str(root, &["m3u8", "url", "hlsUrl", "streamUrl"]) {
-                if m3u8.contains(".m3u8") {
-                    return m3u8.to_string();
-                }
+            let Ok(text) = resp.text().await else {
+                continue;
+            };
+            if let Some(m3u8) = extract_m3u8(&text) {
+                found = m3u8;
+                break;
             }
-        }
-
-        if let Some(caps) = M3U8_URL_RE.captures(trimmed) {
-            return caps[1].to_string();
-        }
-        if trimmed.contains(".m3u8") {
-            return trimmed.to_string();
         }
     }
 
-    String::new()
+    if !found.is_empty() {
+        if state.m3u8_cache.len() > 2000 {
+            state.m3u8_cache.clear();
+        }
+        state.m3u8_cache.insert(cache_key.to_string(), found.clone());
+    }
+
+    found
 }
 
 pub async fn fetch_key(
@@ -635,10 +708,43 @@ pub async fn fetch_key(
             }
         }
     };
-    if let Some(cached) = KEY_CACHE.get(&cache_key) {
-        return (200, cached.clone());
-    }
 
+    let guard = loop {
+        if let Some(cached) = KEY_CACHE.get(&cache_key) {
+            return (200, cached.clone());
+        }
+        let existing = match KEY_INFLIGHT.entry(cache_key.clone()) {
+            Entry::Occupied(e) => Some(e.get().clone()),
+            Entry::Vacant(e) => {
+                let (tx, rx) = watch::channel(None);
+                e.insert(rx);
+                break KeyInflightGuard {
+                    key: cache_key.clone(),
+                    tx,
+                };
+            }
+        };
+        if let Some(mut rx) = existing {
+            if let Ok(val) = rx.wait_for(|v| v.is_some()).await {
+                if let Some(res) = val.as_ref().cloned() {
+                    return res;
+                }
+            }
+        }
+    };
+
+    let res = fetch_key_uncached(state, query, adam_id, skd_uri, compat_clean, &cache_key).await;
+    guard.finish(res)
+}
+
+async fn fetch_key_uncached(
+    state: &AppState,
+    query: &str,
+    adam_id: &str,
+    skd_uri: &str,
+    compat_clean: Option<&str>,
+    cache_key: &str,
+) -> (u16, String) {
     if let Some(ck) = compat_clean {
         let (base, token) = parse_compat_endpoint(ck);
         if token.is_empty() {
@@ -719,7 +825,7 @@ pub async fn fetch_key(
             if KEY_CACHE.len() > 2000 {
                 KEY_CACHE.clear();
             }
-            KEY_CACHE.insert(cache_key, out_str.clone());
+            KEY_CACHE.insert(cache_key.to_string(), out_str.clone());
             return (200, out_str);
         }
         if root.get("ctx").and_then(|x| x.as_str()).map(str::trim).filter(|s| !s.is_empty()).is_some()
@@ -743,7 +849,7 @@ pub async fn fetch_key(
             if KEY_CACHE.len() > 2000 {
                 KEY_CACHE.clear();
             }
-            KEY_CACHE.insert(cache_key, out_str.clone());
+            KEY_CACHE.insert(cache_key.to_string(), out_str.clone());
             return (200, out_str);
         }
         if let Some(content_key) = pick_str(root, &["contentKey", "content_key", "ckc", "license"]) {
@@ -757,7 +863,7 @@ pub async fn fetch_key(
                     if KEY_CACHE.len() > 2000 {
                         KEY_CACHE.clear();
                     }
-                    KEY_CACHE.insert(cache_key, out_str.clone());
+                    KEY_CACHE.insert(cache_key.to_string(), out_str.clone());
                     (200, out_str)
                 }
                 Err(e) => (500, format!("rinha 派生密钥失败: {}", e)),
@@ -849,7 +955,7 @@ pub async fn fetch_key(
                 if KEY_CACHE.len() > 2000 {
                     KEY_CACHE.clear();
                 }
-                KEY_CACHE.insert(cache_key, out_str.clone());
+                KEY_CACHE.insert(cache_key.to_string(), out_str.clone());
                 return (200, out_str);
             }
         }

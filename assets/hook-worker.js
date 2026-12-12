@@ -592,8 +592,8 @@ function loadWasm() {
   if (!wasmPromise) {
     wasmPromise = (async () => {
       const wasmUrl = (self.location && self.location.origin && self.location.origin !== 'null')
-        ? (self.location.origin + '/assets/cbcs.wasm')
-        : '/assets/cbcs.wasm';
+        ? (self.location.origin + '/assets/cbcs.wasm?v=0.2')
+        : '/assets/cbcs.wasm?v=0.2';
       const res = await fetch(wasmUrl);
       if (!res.ok) throw new Error(msg('wasm', res.status));
       const { instance } = await WebAssembly.instantiate(await res.arrayBuffer(), {});
