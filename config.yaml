@@ -1,0 +1,28 @@
+# web界面设置
+server:
+  web_listen: "0.0.0.0:3000"
+  
+# workers.dev 域名国内访问需要代理，或可使用自定义 workers 域名进行免代理
+  worker_nodes: 
+    - "https://your.workers.dev"
+    - "https://your.workers.dev"
+    - "https://your.workers.dev"
+
+restart_patterns:
+cn:
+  listen-port: "0.0.0.0:7001"
+us:
+  listen-port: "0.0.0.0:8001"  
+
+developerToken: "eyJ0eXAiOiJKV1QiLCJhbGciOiJFUzI1NiIsImtpZCI6IldlYlBsYXlLaWQifQ.eyJpc3MiOiJBTVBXZWJQbGF5IiwiaWF0IjoxNzkxOTAzMTk0LCJleHAiOjE3OTc5NTExOTQsInJvb3RfaHR0cHNfb3JpZ2luIjpbImFwcGxlLmNvbSJdfQ.3x-70iwl8xfaZvlRoH-4_Z_kBmfaFrEYW6Pqa9u0vJKZHwq1iYdw_LJs1LA8mxQpyxeHcmuHPXdq6pjBO41_kA"
+
+# 开启或关闭服务器搜索 Qobuz_PDF 的 socks5 代理
+proxy:
+  enabled: false
+  url: "socks5h://192.168.1.2:6153"
+
+# 图片/PDF 是否开始服务器中转:
+proxy_images_pdfs: false
+
+# Qobuz token:
+token: ""
