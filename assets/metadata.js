@@ -130,9 +130,140 @@ function injectMp4FreeformTags(buffer, metaObj, coverBuf, baseOffset = 0, coverK
         return buffer;
     }
 
+    const moovBoxes = readBoxes(moov.payload, moov.end);
+    const ftypBox = topBoxes.find(b => b.type === 'ftyp');
+    if (ftypBox && ftypBox.payload + 8 <= ftypBox.end) {
+        let hasAudio = false;
+        let hasVideo = false;
+        for (const trak of moovBoxes) {
+            if (trak.type !== 'trak') continue;
+            const mdia = readBoxes(trak.payload, trak.end).find(b => b.type === 'mdia');
+            if (!mdia) continue;
+            const hdlr = readBoxes(mdia.payload, mdia.end).find(b => b.type === 'hdlr');
+            if (!hdlr || hdlr.payload + 12 > hdlr.end) continue;
+            const handlerType = String.fromCharCode(
+                u8[hdlr.payload + 8],
+                u8[hdlr.payload + 9],
+                u8[hdlr.payload + 10],
+                u8[hdlr.payload + 11]
+            );
+            if (handlerType === 'soun') hasAudio = true;
+            else if (handlerType === 'vide') hasVideo = true;
+        }
+        if (hasAudio && !hasVideo) {
+            const newFtyp = new Uint8Array([
+                0, 0, 0, 32,
+                0x66, 0x74, 0x79, 0x70,
+                0x4d, 0x34, 0x41, 0x20,
+                0, 0, 0, 1,
+                0x4d, 0x34, 0x41, 0x20,
+                0x6d, 0x70, 0x34, 0x32,
+                0x69, 0x73, 0x6f, 0x6d,
+                0x69, 0x73, 0x6f, 0x35
+            ]);
+            const oldFtypLen = ftypBox.end - ftypBox.offset;
+            let sameFtyp = oldFtypLen === newFtyp.byteLength;
+            if (sameFtyp) {
+                for (let i = 0; i < newFtyp.byteLength; i++) {
+                    if (u8[ftypBox.offset + i] !== newFtyp[i]) {
+                        sameFtyp = false;
+                        break;
+                    }
+                }
+            }
+            if (!sameFtyp) {
+                const ftypDelta = newFtyp.byteLength - oldFtypLen;
+                if (ftypDelta === 0) {
+                    u8.set(newFtyp, ftypBox.offset);
+                } else {
+                    const newBuffer = new Uint8Array(u8.byteLength + ftypDelta);
+                    newBuffer.set(u8.subarray(0, ftypBox.offset), 0);
+                    newBuffer.set(newFtyp, ftypBox.offset);
+                    newBuffer.set(u8.subarray(ftypBox.end), ftypBox.offset + newFtyp.byteLength);
+
+                    const newDv = new DataView(newBuffer.buffer);
+                    const newReadBoxes = (start, end) => {
+                        const list = [];
+                        let pos = start;
+                        while (pos + 8 <= end) {
+                            let sz = newDv.getUint32(pos, false);
+                            const tp = String.fromCharCode(newBuffer[pos + 4], newBuffer[pos + 5], newBuffer[pos + 6], newBuffer[pos + 7]);
+                            let hdr = 8;
+                            if (sz === 1) {
+                                if (pos + 16 > end) break;
+                                sz = newDv.getUint32(pos + 8, false) * 4294967296 + newDv.getUint32(pos + 12, false);
+                                hdr = 16;
+                            } else if (sz === 0) {
+                                sz = end - pos;
+                            }
+                            if (sz < hdr || pos + sz > end) break;
+                            list.push({ type: tp, offset: pos, size: sz, payload: pos + hdr, end: pos + sz });
+                            pos += sz;
+                        }
+                        return list;
+                    };
+
+                    for (const moof of newReadBoxes(0, newBuffer.byteLength).filter(b => b.type === 'moof')) {
+                        for (const traf of newReadBoxes(moof.payload, moof.end).filter(b => b.type === 'traf')) {
+                            const tfhd = newReadBoxes(traf.payload, traf.end).find(b => b.type === 'tfhd');
+                            if (tfhd) {
+                                const flags = newDv.getUint32(tfhd.payload, false) & 0xFFFFFF;
+                                if (flags & 0x000001) {
+                                    const p = tfhd.payload + 8;
+                                    const hi = newDv.getUint32(p, false);
+                                    const lo = newDv.getUint32(p + 4, false);
+                                    const val = hi * 4294967296 + lo + ftypDelta;
+                                    newDv.setUint32(p, Math.floor(val / 4294967296), false);
+                                    newDv.setUint32(p + 4, val >>> 0, false);
+                                }
+                            }
+                        }
+                    }
+
+                    const shiftOffsetsForFtyp = (start, end) => {
+                        const containerTypes = new Set(['moov', 'trak', 'mdia', 'minf', 'stbl']);
+                        for (const b of newReadBoxes(start, end)) {
+                            if (containerTypes.has(b.type)) {
+                                shiftOffsetsForFtyp(b.payload, b.end);
+                            } else if (b.type === 'stco') {
+                                const count = newDv.getUint32(b.payload + 4, false);
+                                for (let i = 0; i < count; i++) {
+                                    const offPos = b.payload + 8 + i * 4;
+                                    if (offPos + 4 <= b.end) {
+                                        const oldVal = newDv.getUint32(offPos, false);
+                                        if (oldVal > baseOffset + ftypBox.offset) {
+                                            newDv.setUint32(offPos, oldVal + ftypDelta, false);
+                                        }
+                                    }
+                                }
+                            } else if (b.type === 'co64') {
+                                const count = newDv.getUint32(b.payload + 4, false);
+                                for (let i = 0; i < count; i++) {
+                                    const offPos = b.payload + 8 + i * 8;
+                                    if (offPos + 8 <= b.end) {
+                                        const hi = newDv.getUint32(offPos, false);
+                                        const lo = newDv.getUint32(offPos + 4, false);
+                                        const oldVal = hi * 4294967296 + lo;
+                                        if (oldVal > baseOffset + ftypBox.offset) {
+                                            const newVal = oldVal + ftypDelta;
+                                            newDv.setUint32(offPos, Math.floor(newVal / 4294967296), false);
+                                            newDv.setUint32(offPos + 4, newVal >>> 0, false);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    };
+                    shiftOffsetsForFtyp(0, newBuffer.byteLength);
+
+                    return injectMp4FreeformTags(newBuffer.buffer, metaObj, coverBuf, baseOffset, coverKey);
+                }
+            }
+        }
+    }
+
     let stsdDelta = 0;
     let removeRegions = [];
-    const moovBoxes = readBoxes(moov.payload, moov.end);
     const trakListDefrag = moovBoxes.filter(b => b.type === 'trak');
     for (const trak of trakListDefrag) {
         const mdia = readBoxes(trak.payload, trak.end).find(b => b.type === 'mdia');
