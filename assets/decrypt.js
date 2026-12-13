@@ -2,7 +2,7 @@
   'use strict';
 
   const FIXED_KEY_URI = 'skd://itunes.apple.com/P000000000/s1/e1';
-  const WORKER_URL = '/assets/hook-worker.js';
+  const WORKER_URL = '/assets/hook-worker.js?v=0.0.2';
   const OPFS_DIR = 'downloads';
   const getDynamicConcurrency = () => {
     if (global.m3u8_segments) return global.m3u8_segments;
@@ -360,23 +360,46 @@
       }
     }
 
-    async decryptPiece(piece, buf, totalDelta = 0, alacInfo = null) {
+    async decryptPiece(piece, buf, totalDelta = 0, alacInfo = null, withMeta = false) {
       if (piece.init) return pool.run({ kind: 'init', buf });
-      const info = alacInfo ? { frameLength: alacInfo.frameLength, bitDepth: alacInfo.bitDepth, channels: alacInfo.channels } : null;
-      if (piece.key === 'fixed') return pool.run({ kind: 'frag', key: 'fixed', totalDelta, buf, alacInfo: info });
-      if (piece.key === 'track') {
-          if (this.keyUri && this.keyUri.includes('linear')) {
-              return (totalDelta || info) ? pool.run({ kind: 'frag', totalDelta, buf, alacInfo: info }) : buf;
+      const info = alacInfo
+        ? {
+            frameLength: alacInfo.frameLength,
+            bitDepth: alacInfo.bitDepth,
+            channels: alacInfo.channels,
+            cookie: alacInfo.cookie,
           }
-          return pool.run({ kind: 'frag', key: this.keyUri, template: await this.template(), totalDelta, buf, alacInfo: info });
+        : null;
+      if (piece.key === 'fixed') {
+        return pool.run({ kind: 'frag', key: 'fixed', totalDelta, buf, alacInfo: info, returnMeta: withMeta });
       }
-      return (totalDelta || info) ? pool.run({ kind: 'frag', totalDelta, buf, alacInfo: info }) : buf;
+      if (piece.key === 'track') {
+        if (this.keyUri && this.keyUri.includes('linear')) {
+          if (totalDelta || info) {
+            return pool.run({ kind: 'frag', totalDelta, buf, alacInfo: info, returnMeta: withMeta });
+          }
+          return withMeta ? { buf, extraDelta: 0, maxRepairedSz: 0 } : buf;
+        }
+        return pool.run({
+          kind: 'frag',
+          key: this.keyUri,
+          template: await this.template(),
+          totalDelta,
+          buf,
+          alacInfo: info,
+          returnMeta: withMeta,
+        });
+      }
+      if (totalDelta || info) {
+        return pool.run({ kind: 'frag', totalDelta, buf, alacInfo: info, returnMeta: withMeta });
+      }
+      return withMeta ? { buf, extraDelta: 0, maxRepairedSz: 0 } : buf;
     }
 
-    async load(piece, signal, totalDelta = 0, alacInfo = null) {
+    async load(piece, signal, totalDelta = 0, alacInfo = null, withMeta = false) {
       const needTemplate = piece.key === 'track' && !(this.keyUri && this.keyUri.includes('linear'));
       const [buf] = await Promise.all([this.fetchPiece(piece, signal), needTemplate ? this.template() : null]);
-      return this.decryptPiece(piece, buf, totalDelta, alacInfo);
+      return this.decryptPiece(piece, buf, totalDelta, alacInfo, withMeta);
     }
   } 
 
@@ -603,9 +626,10 @@
                     const frameLength = cdv.getUint32(0, false);
                     const bitDepth = cookie[5];
                     const channels = cookie[9];
+                    const maxFrameBytes = cdv.getUint32(12, false);
                     const sampleRate = cdv.getUint32(20, false);
                     if (frameLength > 0 && channels > 0 && bitDepth > 0) {
-                      return { frameLength, bitDepth, channels, sampleRate, cookie };
+                      return { frameLength, bitDepth, channels, maxFrameBytes, sampleRate, cookie };
                     }
                   }
                 }
@@ -623,6 +647,125 @@
       return null;
     };
     return scan(0, b.byteLength);
+  }
+
+  function findAlacMaxFrameBytesOffset(initBuf) {
+    const b = new Uint8Array(initBuf);
+    const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    const readBox = (pos, end) => {
+      if (pos + 8 > end) return null;
+      let size = dv.getUint32(pos, false);
+      const type = String.fromCharCode(b[pos + 4], b[pos + 5], b[pos + 6], b[pos + 7]);
+      let hdr = 8;
+      if (size === 1) {
+        if (pos + 16 > end) return null;
+        size = dv.getUint32(pos + 8, false) * 4294967296 + dv.getUint32(pos + 12, false);
+        hdr = 16;
+      } else if (size === 0) {
+        size = end - pos;
+      }
+      if (size < hdr || pos + size > end) return null;
+      return { start: pos, dataStart: pos + hdr, end: pos + size, type };
+    };
+    const scan = (start, end) => {
+      let pos = start;
+      while (pos + 8 <= end) {
+        const box = readBox(pos, end);
+        if (!box) break;
+        if (box.type === 'stsd' && box.dataStart + 8 <= box.end) {
+          const count = dv.getUint32(box.dataStart + 4, false);
+          let ep = box.dataStart + 8;
+          for (let i = 0; i < count && ep + 8 <= box.end; i++) {
+            const eb = readBox(ep, box.end);
+            if (!eb) break;
+            if (eb.type === 'alac') {
+              let childOff = 28;
+              if (eb.dataStart + 10 <= eb.end) {
+                const ver = dv.getUint16(eb.dataStart + 8, false);
+                if (ver === 1) childOff = 44;
+                else if (ver === 2) childOff = 64;
+              }
+              let cp = eb.dataStart + childOff;
+              while (cp + 8 <= eb.end) {
+                const cb = readBox(cp, eb.end);
+                if (!cb) break;
+                if (cb.type === 'alac') {
+                  let cfgOff = cb.dataStart;
+                  if (cb.end - cb.dataStart >= 28) {
+                    const b5 = b[cb.dataStart + 4 + 5];
+                    if (b[cb.dataStart + 4 + 4] === 0 && (b5 === 16 || b5 === 20 || b5 === 24 || b5 === 32)) {
+                      cfgOff = cb.dataStart + 4;
+                    }
+                  }
+                  if (cfgOff + 24 <= cb.end) return cfgOff + 12;
+                }
+                cp = cb.end;
+              }
+            }
+            ep = eb.end;
+          }
+        } else if (box.type === 'moov' || box.type === 'trak' || box.type === 'mdia' || box.type === 'minf' || box.type === 'stbl') {
+          const found = scan(box.dataStart, box.end);
+          if (found >= 0) return found;
+        }
+        pos = box.end;
+      }
+      return -1;
+    };
+    return scan(0, b.byteLength);
+  }
+
+  function shiftFragmentBaseOffsetsInPlace(u8, delta) {
+    if (!delta || u8.byteLength < 8) return;
+    const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    const readBox = (pos, end) => {
+      if (pos + 8 > end) return null;
+      let size = dv.getUint32(pos, false);
+      const type = String.fromCharCode(u8[pos + 4], u8[pos + 5], u8[pos + 6], u8[pos + 7]);
+      let hdr = 8;
+      if (size === 1) {
+        if (pos + 16 > end) return null;
+        size = dv.getUint32(pos + 8, false) * 4294967296 + dv.getUint32(pos + 12, false);
+        hdr = 16;
+      } else if (size === 0) {
+        size = end - pos;
+      }
+      if (size < hdr || pos + size > end) return null;
+      return { start: pos, dataStart: pos + hdr, end: pos + size, type };
+    };
+    let pos = 0;
+    while (pos + 8 <= u8.byteLength) {
+      const box = readBox(pos, u8.byteLength);
+      if (!box) break;
+      if (box.type === 'moof') {
+        let mp = box.dataStart;
+        while (mp + 8 <= box.end) {
+          const child = readBox(mp, box.end);
+          if (!child) break;
+          if (child.type === 'traf') {
+            let tp = child.dataStart;
+            while (tp + 8 <= child.end) {
+              const tb = readBox(tp, child.end);
+              if (!tb) break;
+              if (tb.type === 'tfhd' && tb.dataStart + 8 <= tb.end) {
+                const flags = dv.getUint32(tb.dataStart, false) & 0xffffff;
+                if ((flags & 0x000001) && tb.dataStart + 16 <= tb.end) {
+                  const pOff = tb.dataStart + 8;
+                  const val = dv.getUint32(pOff, false) * 4294967296 + dv.getUint32(pOff + 4, false) + delta;
+                  dv.setUint32(pOff, Math.floor(val / 4294967296) >>> 0, false);
+                  dv.setUint32(pOff + 4, val >>> 0, false);
+                }
+              }
+              tp = tb.end;
+            }
+          }
+          mp = child.end;
+        }
+      } else if (box.type === 'sidx') {
+        u8.set([0x66, 0x72, 0x65, 0x65], box.start + 4);
+      }
+      pos = box.end;
+    }
   }
 
   async function download(track, fileName, { signal, onProgress, threads, concurrent, fileHandle, prepareInit, outputFormat, prepareFlacHeader } = {}) {
@@ -700,16 +843,19 @@
             ctl.signal.throwIfAborted();
           }
           const delta = initBuf.byteLength - origInitLen;
+          const alacMaxFrameOff = alacInfo ? findAlacMaxFrameBytesOffset(initBuf) : -1;
           writable = await fileHandle.createWritable();
           await writable.write(new Uint8Array(initBuf));
           totalWritten += initBuf.byteLength;
           doneBytes += origInitLen;
           if (onProgress) onProgress(doneBytes, track.size > 0 ? track.size : 0);
-          return { delta, alacInfo };
+          return { delta, alacInfo, alacMaxFrameOff };
         })();
 
         let next = 1;
         let nextWriteIdx = 1;
+        let extraDelta = 0;
+        let maxRepairedPkt = 0;
         let writeChain = Promise.resolve();
         const maxWindow = Math.max(4, concurrency * 2);
 
@@ -731,10 +877,11 @@
           writeChain = writeChain.then(async () => {
             while (readyMap.has(nextWriteIdx)) {
               ctl.signal.throwIfAborted();
-              const chunkBuf = readyMap.get(nextWriteIdx);
+              const item = readyMap.get(nextWriteIdx);
               readyMap.delete(nextWriteIdx);
               nextWriteIdx++;
               notifyWindow();
+              const chunkBuf = item.buf;
               if (isFlacMode) {
                 const flacBuf = await flacWorker.call('flac-transcode', { buf: chunkBuf }, [chunkBuf]);
                 ctl.signal.throwIfAborted();
@@ -743,8 +890,16 @@
                   totalWritten += flacBuf.byteLength;
                 }
               } else {
-                await writable.write(new Uint8Array(chunkBuf));
-                totalWritten += chunkBuf.byteLength;
+                const chunkU8 = new Uint8Array(chunkBuf);
+                if (extraDelta !== 0) {
+                  shiftFragmentBaseOffsetsInPlace(chunkU8, extraDelta);
+                }
+                await writable.write(chunkU8);
+                totalWritten += chunkU8.byteLength;
+                extraDelta += item.extraDelta || 0;
+                if ((item.maxRepairedSz || 0) > maxRepairedPkt) {
+                  maxRepairedPkt = item.maxRepairedSz;
+                }
               }
             }
           });
@@ -765,16 +920,17 @@
               needTemplate ? track.template() : null,
             ]);
             ctl.signal.throwIfAborted();
-            const buf = await track.decryptPiece(piece, rawBuf, initMeta.delta, initMeta.alacInfo);
+            const rawLen = rawBuf.byteLength;
+            const res = await track.decryptPiece(piece, rawBuf, initMeta.delta, initMeta.alacInfo, true);
             ctl.signal.throwIfAborted();
-            doneBytes += buf.byteLength;
+            doneBytes += rawLen;
             if (onProgress) onProgress(doneBytes, track.size > 0 ? track.size : 0);
-            readyMap.set(idx, buf);
+            readyMap.set(idx, res);
             if (idx === nextWriteIdx) enqueueFlush();
           }
         };
 
-        await Promise.all([
+        const [initMeta] = await Promise.all([
           initReadyPromise.catch((err) => { ctl.abort(err); throw err; }),
           ...Array.from({ length: concurrency }, () => lane().catch((err) => {
             ctl.abort(err);
@@ -788,6 +944,18 @@
           await writable.write({ type: 'write', position: 8, data: new Uint8Array(finalStreamInfo) });
           releaseFileWorker(flacWorker);
           flacWorker = null;
+        } else if (
+          !isFlacMode &&
+          initMeta &&
+          initMeta.alacInfo &&
+          initMeta.alacMaxFrameOff >= 0 &&
+          maxRepairedPkt > 0 &&
+          initMeta.alacInfo.maxFrameBytes > 0 &&
+          maxRepairedPkt > initMeta.alacInfo.maxFrameBytes
+        ) {
+          const szBuf = new Uint8Array(4);
+          new DataView(szBuf.buffer).setUint32(0, maxRepairedPkt >>> 0, false);
+          await writable.write({ type: 'write', position: initMeta.alacMaxFrameOff, data: szBuf });
         }
         await writable.close();
         writable = null;
@@ -893,29 +1061,67 @@
         flacWorker = null;
       } else {
         const initOffset = pieces[0].start !== undefined ? pieces[0].start : 0;
+        const alacMaxFrameOff = alacInfo ? findAlacMaxFrameBytesOffset(initBuf) : -1;
         currentOffset = initOffset + initBuf.byteLength;
         await sink.write(initOffset, initBuf);
+        const readyMap = new Map();
         let next = 1;
+        let nextWriteIdx = 1;
+        let extraDelta = 0;
+        let maxRepairedPkt = 0;
+        let writeChain = Promise.resolve();
+        const enqueueSinkFlush = () => {
+          writeChain = writeChain.then(async () => {
+            while (readyMap.has(nextWriteIdx)) {
+              ctl.signal.throwIfAborted();
+              const item = readyMap.get(nextWriteIdx);
+              readyMap.delete(nextWriteIdx);
+              nextWriteIdx++;
+              const chunkBuf = item.buf;
+              if (extraDelta !== 0) {
+                shiftFragmentBaseOffsetsInPlace(new Uint8Array(chunkBuf), extraDelta);
+              }
+              const len = chunkBuf.byteLength;
+              await sink.write(currentOffset, chunkBuf);
+              currentOffset += len;
+              extraDelta += item.extraDelta || 0;
+              if ((item.maxRepairedSz || 0) > maxRepairedPkt) {
+                maxRepairedPkt = item.maxRepairedSz;
+              }
+            }
+          });
+          writeChain.catch((err) => ctl.abort(err));
+        };
         const lane = async () => {
           while (next < pieces.length) {
             ctl.signal.throwIfAborted();
-            const piece = pieces[next++];
-            const buf = await track.load(piece, ctl.signal, 0, alacInfo);
+            const idx = next++;
+            const piece = pieces[idx];
+            const res = await track.load(piece, ctl.signal, 0, alacInfo, true);
             ctl.signal.throwIfAborted();
-            let writeOffset = piece.start;
-            if (writeOffset === undefined) {
-              writeOffset = currentOffset;
-              currentOffset += buf.byteLength;
-            }
-            await sink.write(writeOffset, buf);
-            doneBytes += buf.byteLength;
+            doneBytes += piece.end !== undefined ? (piece.end - piece.start + 1) : res.buf.byteLength;
             if (onProgress) onProgress(doneBytes, track.size > 0 ? track.size : 0);
+            readyMap.set(idx, res);
+            if (idx === nextWriteIdx) enqueueSinkFlush();
           }
         };
         await Promise.all(Array.from({ length: legacyConcurrency }, () => lane().catch((err) => {
           ctl.abort(err);
           throw err;
         })));
+        enqueueSinkFlush();
+        await writeChain;
+        if (
+          alacInfo &&
+          alacMaxFrameOff >= 0 &&
+          maxRepairedPkt > 0 &&
+          alacInfo.maxFrameBytes > 0 &&
+          maxRepairedPkt > alacInfo.maxFrameBytes
+        ) {
+          const szBuf = new Uint8Array(4);
+          new DataView(szBuf.buffer).setUint32(0, maxRepairedPkt >>> 0, false);
+          await sink.write(initOffset + alacMaxFrameOff, szBuf.buffer);
+        }
       }
 
       const file = await sink.finish(isFlacMode ? 'audio/flac' : 'audio/mp4');

@@ -433,6 +433,155 @@ struct TrunData {
     sizes: Vec<u32>,
 }
 
+struct SeigEntry {
+    is_protected: u8,
+    crypt_blocks: u32,
+    skip_blocks: u32,
+    constant_iv: Option<[u8; 16]>,
+}
+
+struct SbgpRun {
+    count: u32,
+    index: u32,
+}
+
+fn parse_sgpd_seig(b: &[u8], data_start: usize, end: usize) -> Option<Vec<SeigEntry>> {
+    if data_start + 8 > end || &b[data_start + 4..data_start + 8] != b"seig" {
+        return None;
+    }
+    let ver = b[data_start];
+    let mut c = data_start + 8;
+    let mut default_len = 0usize;
+    if ver >= 1 {
+        if c + 4 > end {
+            return None;
+        }
+        default_len = read_u32(b, c) as usize;
+        c += 4;
+    }
+    if ver >= 2 {
+        if c + 4 > end {
+            return None;
+        }
+        c += 4;
+    }
+    if c + 4 > end {
+        return None;
+    }
+    let count = read_u32(b, c) as usize;
+    c += 4;
+    let mut entries = Vec::with_capacity(count.min(256));
+    for _ in 0..count {
+        let d_len = if ver >= 1 {
+            if default_len == 0 {
+                if c + 4 > end {
+                    break;
+                }
+                let l = read_u32(b, c) as usize;
+                c += 4;
+                l
+            } else {
+                default_len
+            }
+        } else {
+            if c + 20 > end {
+                break;
+            }
+            if b[c + 2] != 0 && b[c + 3] == 0 && c + 21 <= end {
+                21 + (b[c + 20] as usize)
+            } else {
+                20
+            }
+        };
+        if c.saturating_add(d_len) > end {
+            break;
+        }
+        let mut entry = SeigEntry {
+            is_protected: 0,
+            crypt_blocks: 0,
+            skip_blocks: 0,
+            constant_iv: None,
+        };
+        if d_len >= 20 {
+            entry.crypt_blocks = ((b[c + 1] >> 4) & 0x0f) as u32;
+            entry.skip_blocks = (b[c + 1] & 0x0f) as u32;
+            entry.is_protected = b[c + 2];
+            let iv_size = b[c + 3];
+            if entry.is_protected != 0 && iv_size == 0 && d_len >= 21 {
+                let c_len = b[c + 20] as usize;
+                if c_len > 0 && 21 + c_len <= d_len {
+                    let mut civ = [0u8; 16];
+                    let n = c_len.min(16);
+                    civ[..n].copy_from_slice(&b[c + 21..c + 21 + n]);
+                    entry.constant_iv = Some(civ);
+                }
+            }
+        }
+        entries.push(entry);
+        c += d_len;
+    }
+    Some(entries)
+}
+
+fn parse_sbgp_seig(b: &[u8], data_start: usize, end: usize) -> Option<Vec<SbgpRun>> {
+    if data_start + 8 > end || &b[data_start + 4..data_start + 8] != b"seig" {
+        return None;
+    }
+    let ver = b[data_start];
+    let mut c = data_start + 8;
+    if ver == 1 {
+        if c + 4 > end {
+            return None;
+        }
+        c += 4;
+    }
+    if c + 4 > end {
+        return None;
+    }
+    let count = read_u32(b, c) as usize;
+    c += 4;
+    let mut runs = Vec::with_capacity(count.min(256));
+    for _ in 0..count {
+        if c + 8 > end {
+            break;
+        }
+        runs.push(SbgpRun {
+            count: read_u32(b, c),
+            index: read_u32(b, c + 4),
+        });
+        c += 8;
+    }
+    Some(runs)
+}
+
+fn resolve_sample_seig<'a>(
+    runs: &[SbgpRun],
+    frag_seig: &'a [SeigEntry],
+    sample_idx: usize,
+) -> Option<&'a SeigEntry> {
+    if runs.is_empty() || frag_seig.is_empty() {
+        return None;
+    }
+    let mut pos = 0u64;
+    let target = sample_idx as u64;
+    for r in runs {
+        let next = pos + (r.count as u64);
+        if target < next {
+            if r.index == 0 {
+                return None;
+            }
+            let idx = if r.index > 0x10000 {
+                (r.index - 0x10001) as usize
+            } else {
+                (r.index - 1) as usize
+            };
+            return frag_seig.get(idx);
+        }
+        pos = next;
+    }
+    None
+}
+
 fn decrypt_moof_mdat_pair(
     bytes: &mut [u8],
     moof: BoxHdr,
@@ -454,6 +603,8 @@ fn decrypt_moof_mdat_pair(
             let mut default_sample_size = 0u32;
             let mut truns: Vec<TrunData> = Vec::new();
             let mut senc: Option<SencData> = None;
+            let mut sbgp_runs: Vec<SbgpRun> = Vec::new();
+            let mut frag_seig: Vec<SeigEntry> = Vec::new();
             let mut enc_boxes: Vec<usize> = Vec::new();
 
             let mut tp = child.data_start;
@@ -527,6 +678,26 @@ fn decrypt_moof_mdat_pair(
                     enc_boxes.push(tb.start);
                 } else if tb.btype == *b"saiz" || tb.btype == *b"saio" {
                     enc_boxes.push(tb.start);
+                } else if tb.btype == *b"sbgp" && tb.data_start + 8 <= tb.end {
+                    let gt = &bytes[tb.data_start + 4..tb.data_start + 8];
+                    if gt == b"seig" {
+                        if let Some(runs) = parse_sbgp_seig(bytes, tb.data_start, tb.end) {
+                            sbgp_runs = runs;
+                        }
+                        enc_boxes.push(tb.start);
+                    } else if gt == b"seam" {
+                        enc_boxes.push(tb.start);
+                    }
+                } else if tb.btype == *b"sgpd" && tb.data_start + 8 <= tb.end {
+                    let gt = &bytes[tb.data_start + 4..tb.data_start + 8];
+                    if gt == b"seig" {
+                        if let Some(entries) = parse_sgpd_seig(bytes, tb.data_start, tb.end) {
+                            frag_seig = entries;
+                        }
+                        enc_boxes.push(tb.start);
+                    } else if gt == b"seam" {
+                        enc_boxes.push(tb.start);
+                    }
                 } else if tb.btype == *b"uuid" && tb.data_start + 16 <= tb.end {
                     if bytes[tb.data_start..tb.data_start + 4] == [0xa2, 0x39, 0x4f, 0x52] {
                         senc = parse_senc_box(bytes, tb.data_start + 16, tb.end);
@@ -553,53 +724,67 @@ fn decrypt_moof_mdat_pair(
                         break;
                     }
 
-                    let sample_iv = senc
-                        .as_ref()
-                        .and_then(|s| s.ivs.get(sample_idx))
-                        .and_then(|opt| opt.as_ref())
-                        .unwrap_or(default_iv);
+                    let mut sample_encrypted = true;
+                    let mut sample_iv = *default_iv;
+                    let mut s_crypt = crypt;
+                    let mut s_skip = skip;
+                    if let Some(se) = resolve_sample_seig(&sbgp_runs, &frag_seig, sample_idx) {
+                        if se.is_protected == 0 {
+                            sample_encrypted = false;
+                        } else {
+                            if let Some(civ) = se.constant_iv {
+                                sample_iv = civ;
+                            }
+                            if se.crypt_blocks > 0 || se.skip_blocks > 0 {
+                                s_crypt = se.crypt_blocks;
+                                s_skip = se.skip_blocks;
+                            }
+                        }
+                    }
 
-                    let sub_range = senc
-                        .as_ref()
-                        .and_then(|s| s.sub_ranges.get(sample_idx).copied());
+                    if sample_encrypted {
+                        if let Some(iv) = senc
+                            .as_ref()
+                            .and_then(|s| s.ivs.get(sample_idx))
+                            .and_then(|opt| *opt)
+                        {
+                            sample_iv = iv;
+                        }
 
-                    if let Some((sub_start, sub_cnt)) = sub_range {
-                        if sub_cnt > 0 {
-                            let s_ref = senc.as_ref().unwrap();
-                            let mut sub_pos = cursor;
-                            let sample_end = cursor + sz;
-                            for j in 0..sub_cnt {
-                                let (clear_b, enc_b) = s_ref.subsamples[sub_start + j];
-                                sub_pos = sub_pos.saturating_add(clear_b as usize);
-                                let enc_len = enc_b as usize;
-                                if enc_len >= 16 && sub_pos.saturating_add(enc_len) <= sample_end {
-                                    decrypt_cbcs_range(
-                                        &mut bytes[sub_pos..sub_pos + enc_len],
-                                        dk,
-                                        sample_iv,
-                                        crypt,
-                                        skip,
-                                    );
+                        let has_sub_mode = senc.as_ref().map_or(false, |s| !s.sub_ranges.is_empty());
+                        if has_sub_mode {
+                            if let Some((sub_start, sub_cnt)) = senc
+                                .as_ref()
+                                .and_then(|s| s.sub_ranges.get(sample_idx).copied())
+                            {
+                                let s_ref = senc.as_ref().unwrap();
+                                let mut sub_pos = cursor;
+                                let sample_end = cursor + sz;
+                                for j in 0..sub_cnt {
+                                    let (clear_b, enc_b) = s_ref.subsamples[sub_start + j];
+                                    sub_pos = sub_pos.saturating_add(clear_b as usize);
+                                    let enc_len = enc_b as usize;
+                                    if enc_len >= 16 && sub_pos.saturating_add(enc_len) <= sample_end {
+                                        decrypt_cbcs_range(
+                                            &mut bytes[sub_pos..sub_pos + enc_len],
+                                            dk,
+                                            &sample_iv,
+                                            s_crypt,
+                                            s_skip,
+                                        );
+                                    }
+                                    sub_pos = sub_pos.saturating_add(enc_len);
                                 }
-                                sub_pos = sub_pos.saturating_add(enc_len);
                             }
                         } else {
                             decrypt_cbcs_range(
                                 &mut bytes[cursor..cursor + sz],
                                 dk,
-                                sample_iv,
-                                crypt,
-                                skip,
+                                &sample_iv,
+                                s_crypt,
+                                s_skip,
                             );
                         }
-                    } else {
-                        decrypt_cbcs_range(
-                            &mut bytes[cursor..cursor + sz],
-                            dk,
-                            sample_iv,
-                            crypt,
-                            skip,
-                        );
                     }
 
                     cursor += sz;
@@ -673,6 +858,12 @@ fn patch_init_container_in_place(bytes: &mut [u8], start: usize, end: usize) {
 
         if b.btype == *b"pssh" {
             bytes[b.start + 4..b.start + 8].copy_from_slice(b"free");
+        } else if (b.btype == *b"sbgp" || b.btype == *b"sgpd") && b.data_start + 8 <= b.end {
+            if &bytes[b.data_start + 4..b.data_start + 8] == b"seig"
+                || &bytes[b.data_start + 4..b.data_start + 8] == b"seam"
+            {
+                bytes[b.start + 4..b.start + 8].copy_from_slice(b"free");
+            }
         } else if b.btype == *b"stsd" && b.data_start + 8 <= b.end {
             let entry_count = read_u32(bytes, b.data_start + 4);
             let mut ep = b.data_start + 8;
@@ -816,18 +1007,27 @@ pub unsafe extern "C" fn cbcs_decrypt_fragment(
             break;
         };
         if b.btype == *b"moof" {
-            if total_delta != 0 {
-                patch_moof_tfhd(bytes, b, total_delta);
+            if let Some(prev) = pending_moof.replace(b) {
+                if total_delta != 0 {
+                    patch_moof_tfhd(bytes, prev, total_delta);
+                }
             }
-            if has_key {
-                pending_moof = Some(b);
-            }
-        } else if b.btype == *b"mdat" && has_key {
+        } else if b.btype == *b"mdat" {
             if let Some(moof) = pending_moof.take() {
-                decrypt_moof_mdat_pair(bytes, moof, b, &dk, &iv, crypt_blocks, skip_blocks);
+                if has_key {
+                    decrypt_moof_mdat_pair(bytes, moof, b, &dk, &iv, crypt_blocks, skip_blocks);
+                }
+                if total_delta != 0 {
+                    patch_moof_tfhd(bytes, moof, total_delta);
+                }
             }
         }
         pos = b.end;
+    }
+    if let Some(moof) = pending_moof.take() {
+        if total_delta != 0 {
+            patch_moof_tfhd(bytes, moof, total_delta);
+        }
     }
     1
 }
@@ -850,6 +1050,8 @@ fn decrypt_lite_moof_mdat_pair(
             let mut default_sample_size = 0u32;
             let mut truns: Vec<TrunData> = Vec::new();
             let mut senc: Option<SencData> = None;
+            let mut sbgp_runs: Vec<SbgpRun> = Vec::new();
+            let mut frag_seig: Vec<SeigEntry> = Vec::new();
             let mut enc_boxes: Vec<usize> = Vec::new();
 
             let mut tp = child.data_start;
@@ -923,6 +1125,26 @@ fn decrypt_lite_moof_mdat_pair(
                     enc_boxes.push(tb.start);
                 } else if tb.btype == *b"saiz" || tb.btype == *b"saio" {
                     enc_boxes.push(tb.start);
+                } else if tb.btype == *b"sbgp" && tb.data_start + 8 <= tb.end {
+                    let gt = &bytes[tb.data_start + 4..tb.data_start + 8];
+                    if gt == b"seig" {
+                        if let Some(runs) = parse_sbgp_seig(bytes, tb.data_start, tb.end) {
+                            sbgp_runs = runs;
+                        }
+                        enc_boxes.push(tb.start);
+                    } else if gt == b"seam" {
+                        enc_boxes.push(tb.start);
+                    }
+                } else if tb.btype == *b"sgpd" && tb.data_start + 8 <= tb.end {
+                    let gt = &bytes[tb.data_start + 4..tb.data_start + 8];
+                    if gt == b"seig" {
+                        if let Some(entries) = parse_sgpd_seig(bytes, tb.data_start, tb.end) {
+                            frag_seig = entries;
+                        }
+                        enc_boxes.push(tb.start);
+                    } else if gt == b"seam" {
+                        enc_boxes.push(tb.start);
+                    }
                 } else if tb.btype == *b"uuid" && tb.data_start + 16 <= tb.end {
                     if bytes[tb.data_start..tb.data_start + 4] == [0xa2, 0x39, 0x4f, 0x52] {
                         senc = parse_senc_box(bytes, tb.data_start + 16, tb.end);
@@ -949,29 +1171,34 @@ fn decrypt_lite_moof_mdat_pair(
                         break;
                     }
 
-                    let sub_range = senc
-                        .as_ref()
-                        .and_then(|s| s.sub_ranges.get(sample_idx).copied());
+                    let mut sample_encrypted = true;
+                    if let Some(se) = resolve_sample_seig(&sbgp_runs, &frag_seig, sample_idx) {
+                        sample_encrypted = se.is_protected != 0;
+                    }
 
-                    if let Some((sub_start, sub_cnt)) = sub_range {
-                        if sub_cnt > 0 {
-                            let s_ref = senc.as_ref().unwrap();
-                            let mut sub_pos = cursor;
-                            let sample_end = cursor + sz;
-                            for j in 0..sub_cnt {
-                                let (clear_b, enc_b) = s_ref.subsamples[sub_start + j];
-                                sub_pos = sub_pos.saturating_add(clear_b as usize);
-                                let enc_len = enc_b as usize;
-                                if enc_len >= 16 && sub_pos.saturating_add(enc_len) <= sample_end {
-                                    tmpl.decrypt_sample(&mut bytes[sub_pos..sub_pos + enc_len]);
+                    if sample_encrypted {
+                        let has_sub_mode = senc.as_ref().map_or(false, |s| !s.sub_ranges.is_empty());
+                        if has_sub_mode {
+                            if let Some((sub_start, sub_cnt)) = senc
+                                .as_ref()
+                                .and_then(|s| s.sub_ranges.get(sample_idx).copied())
+                            {
+                                let s_ref = senc.as_ref().unwrap();
+                                let mut sub_pos = cursor;
+                                let sample_end = cursor + sz;
+                                for j in 0..sub_cnt {
+                                    let (clear_b, enc_b) = s_ref.subsamples[sub_start + j];
+                                    sub_pos = sub_pos.saturating_add(clear_b as usize);
+                                    let enc_len = enc_b as usize;
+                                    if enc_len >= 16 && sub_pos.saturating_add(enc_len) <= sample_end {
+                                        tmpl.decrypt_sample(&mut bytes[sub_pos..sub_pos + enc_len]);
+                                    }
+                                    sub_pos = sub_pos.saturating_add(enc_len);
                                 }
-                                sub_pos = sub_pos.saturating_add(enc_len);
                             }
                         } else if sz >= 16 {
                             tmpl.decrypt_sample(&mut bytes[cursor..cursor + sz]);
                         }
-                    } else if sz >= 16 {
-                        tmpl.decrypt_sample(&mut bytes[cursor..cursor + sz]);
                     }
 
                     cursor += sz;
@@ -1040,16 +1267,25 @@ pub unsafe extern "C" fn lite_decrypt_fragment(
             break;
         };
         if b.btype == *b"moof" {
-            if total_delta != 0 {
-                patch_moof_tfhd(bytes, b, total_delta);
+            if let Some(prev) = pending_moof.replace(b) {
+                if total_delta != 0 {
+                    patch_moof_tfhd(bytes, prev, total_delta);
+                }
             }
-            pending_moof = Some(b);
         } else if b.btype == *b"mdat" {
             if let Some(moof) = pending_moof.take() {
                 decrypt_lite_moof_mdat_pair(bytes, moof, b, tmpl);
+                if total_delta != 0 {
+                    patch_moof_tfhd(bytes, moof, total_delta);
+                }
             }
         }
         pos = b.end;
+    }
+    if let Some(moof) = pending_moof.take() {
+        if total_delta != 0 {
+            patch_moof_tfhd(bytes, moof, total_delta);
+        }
     }
     1
 }
@@ -1066,6 +1302,9 @@ fn repair_alac_packet_copy(
     }
     let tag = (packet[0] >> 5) & 7;
     if (channels == 1 && tag != 0) || (channels == 2 && tag != 1) {
+        return false;
+    }
+    if (packet[0] & 0x01) != 0 || packet[1] != 0 || (packet[2] & 0xec) != 0 {
         return false;
     }
     if (packet[2] & 0x02) == 0 {
