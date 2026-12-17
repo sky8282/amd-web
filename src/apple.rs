@@ -3145,28 +3145,46 @@ pub async fn resolve_apple(state: Arc<AppState>, q: &str, lightweight: bool, min
             let (lang_param, accept_lang) = resolve_lang_pair(&s, display_lang.as_deref());
             let enc_lang = urlencoding::encode(&lang_param);
             for k in &kinds {
-                let include_params = if k == "playlists" { "tracks,curator" } else if k == "stations" { "tracks" } else { "tracks,artists,albums,record-labels" };
-                let url = format!("https://amp-api.music.apple.com/v1/catalog/{}/{}/{}?include={}&extend=extendedAssetUrls,editorialNotes&l={}", s, k, item_id, include_params, enc_lang);
-                
-                if let Ok(resp) = state.safe_apple_request(&url, |u, host| {
-                    let mut req = state.api_client.get(&u).header("Authorization", format!("Bearer {}", token)).header("Origin", "https://music.apple.com").header("Referer", "https://music.apple.com/").header("Accept-Language", &accept_lang);
-                    if !mu.is_empty() { req = req.header("Media-User-Token", &mu); }
-                    if !host.is_empty() { req = req.header("X-Target-Host", host); }
-                    req
-                }).await {
-                    if resp.status() == 401 {
-                        println!("\x1b[1;31m[TOKEN] 检测到 Bearer Token 已失效 (HTTP 401)，正在重新获取并更新缓存...\x1b[0m");
-                        token = get_bearer_token(&state, true).await?;
-                        continue;
-                    }
-                    if let Ok(json) = resp.json::<Value>().await {
-                        if let Some(arr) = json.get("data").and_then(|d| d.as_array()) {
-                            if !arr.is_empty() { root = arr[0].clone(); used_sf = s.clone(); used_kind = k.clone(); break; }
+                let query_list: Vec<String> = if k == "stations" {
+                    vec![
+                        format!("include=radio-show,station-genres&extend=extendedAssetUrls,editorialNotes&l={}", enc_lang),
+                        format!("include=radio-show&extend=extendedAssetUrls,editorialNotes&l={}", enc_lang),
+                        format!("l={}", enc_lang),
+                    ]
+                } else if k == "playlists" {
+                    vec![format!("include=tracks,curator&extend=extendedAssetUrls,editorialNotes&l={}", enc_lang)]
+                } else if k == "music-videos" {
+                    vec![format!("include=albums,artists&extend=extendedAssetUrls,editorialNotes&l={}", enc_lang)]
+                } else {
+                    vec![format!("include=tracks,artists,albums,record-labels&extend=extendedAssetUrls,editorialNotes&l={}", enc_lang)]
+                };
+                for (q_idx, q_str) in query_list.iter().enumerate() {
+                    let url = format!("https://amp-api.music.apple.com/v1/catalog/{}/{}/{}?{}", s, k, item_id, q_str);
+                    if let Ok(resp) = state.safe_apple_request(&url, |u, host| {
+                        let mut req = state.api_client.get(&u).header("Authorization", format!("Bearer {}", token)).header("Origin", "https://music.apple.com").header("Referer", "https://music.apple.com/").header("Accept-Language", &accept_lang);
+                        if !mu.is_empty() { req = req.header("Media-User-Token", &mu); }
+                        if !host.is_empty() { req = req.header("X-Target-Host", host); }
+                        req
+                    }).await {
+                        if resp.status() == 401 {
+                            println!("\x1b[1;31m[TOKEN] 检测到 Bearer Token 已失效 (HTTP 401)，正在重新获取并更新缓存...\x1b[0m");
+                            token = get_bearer_token(&state, true).await?;
+                            continue;
                         }
+                        if resp.status() == 400 && q_idx + 1 < query_list.len() {
+                            continue;
+                        }
+                        if let Ok(json) = resp.json::<Value>().await {
+                            if let Some(arr) = json.get("data").and_then(|d| d.as_array()) {
+                                if !arr.is_empty() { root = arr[0].clone(); used_sf = s.clone(); used_kind = k.clone(); break; }
+                            }
+                        }
+                    } else {
+                        last_err = format!("AMP API HTTP Error ({}/{}/{})", s, k, item_id);
                     }
-                } else { 
-                    last_err = format!("AMP API HTTP Error ({}/{}/{})", s, k, item_id); 
+                    break;
                 }
+                if !root.is_null() { break; }
             }
         if !root.is_null() { break; }
     }
@@ -3277,7 +3295,7 @@ pub async fn resolve_apple(state: Arc<AppState>, q: &str, lightweight: bool, min
     let mut alb_rel_attr = alb_rel_list.get(0).and_then(|v| v.get("attributes")).cloned().unwrap_or(json!({}));
     let mut alb_rel_rl_data = None;
     
-    if used_kind == "songs" && !alb_rel_list.is_empty() {
+    if (used_kind == "songs" || used_kind == "music-videos") && !alb_rel_list.is_empty() {
         if let Some(alb_id) = alb_rel_list[0].get("id").and_then(|i| i.as_str()) {
             let (lang_param, accept_lang) = resolve_lang_pair(&used_sf, display_lang.as_deref());
             let enc_lang = urlencoding::encode(&lang_param);
@@ -3310,7 +3328,32 @@ pub async fn resolve_apple(state: Arc<AppState>, q: &str, lightweight: bool, min
         }
     }
 
-    let raw_ed_notes = root_attr.get("editorialNotes").and_then(|e| e.get("standard").or_else(|| e.get("short"))).or_else(|| alb_rel_attr.get("editorialNotes").and_then(|e| e.get("standard").or_else(|| e.get("short")))).and_then(|s| s.as_str()).unwrap_or("");
+    let radio_show_attr = root
+        .get("relationships")
+        .and_then(|r| r.get("radio-show"))
+        .and_then(|rs| rs.get("data"))
+        .and_then(|d| d.as_array())
+        .and_then(|a| a.get(0))
+        .and_then(|v| v.get("attributes"))
+        .cloned()
+        .unwrap_or(json!({}));
+
+    fn pick_ed_notes(attr_val: &Value) -> Option<&str> {
+        let notes = attr_val.get("editorialNotes")?;
+        for key in ["standard", "short", "tagline"] {
+            if let Some(s) = notes.get(key).and_then(|v| v.as_str()) {
+                if !s.trim().is_empty() {
+                    return Some(s);
+                }
+            }
+        }
+        None
+    }
+
+    let raw_ed_notes = pick_ed_notes(&root_attr)
+        .or_else(|| pick_ed_notes(&alb_rel_attr))
+        .or_else(|| pick_ed_notes(&radio_show_attr))
+        .unwrap_or("");
     let clean_ed_notes = TAG_RE.replace_all(raw_ed_notes, "").lines().map(|l| l.trim()).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n");
     let resolved_upc = root_attr.get("upc").or_else(|| alb_rel_attr.get("upc")).cloned().unwrap_or(json!(""));
     let resolved_copyright = root_attr.get("copyright").or_else(|| alb_rel_attr.get("copyright")).cloned().unwrap_or(json!(""));
@@ -3318,8 +3361,97 @@ pub async fn resolve_apple(state: Arc<AppState>, q: &str, lightweight: bool, min
     let root_previews = root_attr.get("previews").and_then(|p| p.as_array()).cloned().unwrap_or_default();
     let root_preview_url = if !root_previews.is_empty() { root_previews[0].get("url").and_then(|u| u.as_str()).unwrap_or("").to_string() } else { "".to_string() };
     let track_count = root_attr.get("trackCount").and_then(|v| v.as_u64()).unwrap_or(raw_tracks.len() as u64);
-    
-    let root_album_name = if used_kind == "songs" { root_attr.get("albumName").or_else(|| alb_rel_attr.get("name")).or_else(|| root_attr.get("name")).cloned().unwrap_or(json!("")) } else { root_attr.get("name").cloned().unwrap_or(json!("")) };
+
+    let station_show_name = root_attr
+        .get("showName")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| radio_show_attr.get("name").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()))
+        .unwrap_or("")
+        .to_string();
+    let station_host_name = radio_show_attr
+        .get("hostName")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let station_provider_name = root_attr
+        .get("stationProviderName")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let station_artist_name = root_attr
+        .get("artistName")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let root_air_date = root_attr
+        .get("airDate")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let root_episode_number = root_attr
+        .get("episodeNumber")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+    let root_duration_ms = root_attr
+        .get("durationInMillis")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+    let album_track_count = alb_rel_attr
+        .get("trackCount")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+    let mv_track_number = root_attr
+        .get("trackNumber")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+    let mv_disc_number = root_attr
+        .get("discNumber")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+    let root_rel_artist_name = root
+        .get("relationships")
+        .and_then(|r| r.get("artists"))
+        .and_then(|a| a.get("data"))
+        .and_then(|d| d.as_array())
+        .and_then(|a| a.get(0))
+        .and_then(|v| v.get("attributes"))
+        .and_then(|a| a.get("name"))
+        .and_then(|n| n.as_str())
+        .unwrap_or("");
+    let root_artist_str = root_attr
+        .get("artistName")
+        .or_else(|| root_attr.get("curatorName"))
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or(root_rel_artist_name)
+        .to_string();
+    let root_album_artist = if used_kind == "music-videos" {
+        alb_rel_attr
+            .get("artistName")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(&root_artist_str)
+            .to_string()
+    } else {
+        root_artist_str.clone()
+    };
+    let root_release_date = root_attr
+        .get("releaseDate")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| root_attr.get("airDate").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()))
+        .or_else(|| alb_rel_attr.get("releaseDate").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()))
+        .unwrap_or("")
+        .to_string();
+
+    let root_album_name = if used_kind == "songs" {
+        root_attr.get("albumName").or_else(|| alb_rel_attr.get("name")).or_else(|| root_attr.get("name")).cloned().unwrap_or(json!(""))
+    } else if used_kind == "music-videos" {
+        root_attr.get("albumName").or_else(|| alb_rel_attr.get("name")).cloned().unwrap_or(json!(""))
+    } else {
+        root_attr.get("name").cloned().unwrap_or(json!(""))
+    };
     
     let mut label_suffix = String::new();
     let mut label_id_val = String::new();
@@ -3508,21 +3640,35 @@ pub async fn resolve_apple(state: Arc<AppState>, q: &str, lightweight: bool, min
         }
         let t_record_label = json!(t_record_label_str);
         let t_audio_locale = attr.get("audioLocale").or_else(|| root_attr.get("audioLocale")).or_else(|| alb_rel_attr.get("audioLocale")).cloned().unwrap_or(json!(""));
-        tracks.push(json!({
-            "id": tid, "type": ttype, "rawUrl": format!("https://music.apple.com/{}/{}/{}", used_sf, path_type, tid), "masterUrl": master_url, "trackNumber": t_num, "track_number": t_num, "disk_number": attr.get("discNumber").unwrap_or(&json!(1)), "title": t_name, "name": t_name, "artist": attr.get("artistName").unwrap_or(&json!("")), "album": attr.get("albumName").unwrap_or(&root_album_name), "coverUrl": artwork, "audioTraits": attr.get("audioTraits").unwrap_or(&json!([])), "lyrics": t_lyrics, "ttml": t_ttml, "previewUrl": preview_url, "variants": variants, "m3u8Url": if !variants.is_empty() { variants[0]["m3u8Url"].clone() } else { json!("") }, "label": if !variants.is_empty() { variants[0]["label"].clone() } else { json!("") }, "isrc": attr.get("isrc").unwrap_or(&json!("")), "upc": resolved_upc, "releaseDate": attr.get("releaseDate").or_else(|| root_attr.get("releaseDate")).or_else(|| alb_rel_attr.get("releaseDate")).unwrap_or(&json!("")), "contentRating": attr.get("contentRating").unwrap_or(&json!("")), "genre": t_genre, "copyright": resolved_copyright, "recordLabel": t_record_label, "audioLocale": t_audio_locale, "editorialNotes": clean_ed_notes,
+        let mut track_val = json!({
+            "id": tid, "type": ttype, "rawUrl": format!("https://music.apple.com/{}/{}/{}", used_sf, path_type, tid), "masterUrl": master_url, "trackNumber": t_num, "track_number": t_num, "disk_number": attr.get("discNumber").unwrap_or(&json!(1)), "title": t_name, "name": t_name, "artist": attr.get("artistName").unwrap_or(&json!("")), "album": attr.get("albumName").unwrap_or(&root_album_name), "coverUrl": artwork, "audioTraits": attr.get("audioTraits").unwrap_or(&json!([])), "lyrics": t_lyrics, "ttml": t_ttml, "previewUrl": preview_url, "variants": variants, "m3u8Url": if !variants.is_empty() { variants[0]["m3u8Url"].clone() } else { json!("") }, "label": if !variants.is_empty() { variants[0]["label"].clone() } else { json!("") }, "isrc": attr.get("isrc").unwrap_or(&json!("")), "upc": resolved_upc, "releaseDate": attr.get("releaseDate").or_else(|| attr.get("airDate")).or_else(|| root_attr.get("releaseDate")).or_else(|| root_attr.get("airDate")).or_else(|| alb_rel_attr.get("releaseDate")).unwrap_or(&json!("")), "contentRating": attr.get("contentRating").unwrap_or(&json!("")), "genre": t_genre, "copyright": resolved_copyright, "recordLabel": t_record_label, "audioLocale": t_audio_locale, "editorialNotes": clean_ed_notes,
             "composerName": attr.get("composerName").unwrap_or(&json!("")),
             "workName": attr.get("workName").unwrap_or(&json!("")),
             "movementName": attr.get("movementName").unwrap_or(&json!("")),
             "attribution": attr.get("attribution").unwrap_or(&json!(""))
-        }));
+        });
+        if let Some(obj) = track_val.as_object_mut() {
+            obj.insert("albumArtist".to_string(), json!(root_album_artist));
+            obj.insert("albumTrackCount".to_string(), json!(album_track_count));
+            obj.insert("mvTrackNumber".to_string(), json!(attr.get("trackNumber").and_then(|v| v.as_u64()).unwrap_or(0)));
+            obj.insert("mvDiscNumber".to_string(), json!(attr.get("discNumber").and_then(|v| v.as_u64()).unwrap_or(0)));
+            obj.insert("durationInMillis".to_string(), json!(attr.get("durationInMillis").and_then(|v| v.as_u64()).unwrap_or(root_duration_ms)));
+            obj.insert("airDate".to_string(), json!(attr.get("airDate").and_then(|v| v.as_str()).unwrap_or(&root_air_date)));
+            obj.insert("episodeNumber".to_string(), json!(attr.get("episodeNumber").and_then(|v| v.as_u64()).unwrap_or(root_episode_number)));
+            obj.insert("stationProviderName".to_string(), json!(attr.get("stationProviderName").and_then(|v| v.as_str()).unwrap_or(&station_provider_name)));
+            obj.insert("stationArtistName".to_string(), json!(attr.get("artistName").and_then(|v| v.as_str()).unwrap_or(&station_artist_name)));
+            obj.insert("showName".to_string(), json!(station_show_name));
+            obj.insert("hostName".to_string(), json!(station_host_name));
+        }
+        tracks.push(track_val);
     }
-    
+
     let mut item_type = root.get("type").and_then(|v| v.as_str()).unwrap_or(&used_kind).to_string();
     if item_type.ends_with('s') { item_type.pop(); }
     if item_type == "music-video" { item_type = "video".to_string(); }
-    
+
     let artists_data = root.get("relationships").and_then(|r| r.get("artists")).and_then(|a| a.get("data")).and_then(|d| d.as_array()).cloned().unwrap_or_default();
-    let mut parsed_artists = build_artists_list(root_attr.get("artistName").or_else(|| root_attr.get("curatorName")).and_then(|v| v.as_str()).unwrap_or(""), &artists_data, &format!("apple_{}", used_sf), None);
+    let mut parsed_artists = build_artists_list(&root_artist_str, &artists_data, &format!("apple_{}", used_sf), None);
     if item_type == "station" {
         parsed_artists.clear();
     }
@@ -3535,10 +3681,25 @@ pub async fn resolve_apple(state: Arc<AppState>, q: &str, lightweight: bool, min
         }));
     }
 
-    Ok(json!({
-        "id": item_id, "type": item_type, "source": format!("apple_{}", used_sf), "title": root_attr.get("name").unwrap_or(&json!("")), "name": root_attr.get("name").unwrap_or(&json!("")), "album": root_album_name, "artist": if item_type == "station" { json!("") } else { root_attr.get("artistName").or_else(|| root_attr.get("curatorName")).cloned().unwrap_or(json!("")) }, "artists": parsed_artists, "coverUrl": artwork, "previewVideoUrl": if item_type == "video" { json!(root_preview_url) } else { json!("") }, "rawUrl": root_attr.get("url").unwrap_or(&json!(format!("https://music.apple.com/{}/{}/{}", used_sf, used_kind, item_id))), "trackCount": track_count, "upc": resolved_upc, "copyright": resolved_copyright, "recordLabel": root_record_label, "audioLocale": root_audio_locale, "genre": root_genre, "editorialNotes": clean_ed_notes, "releaseDate": root_attr.get("releaseDate").or_else(|| alb_rel_attr.get("releaseDate")).unwrap_or(&json!("")), "contentRating": root_attr.get("contentRating").unwrap_or(&json!("")), "audioTraits": root_attr.get("audioTraits").unwrap_or(&json!([])), "tracks": tracks,
+    let mut root_val = json!({
+        "id": item_id, "type": item_type, "source": format!("apple_{}", used_sf), "title": root_attr.get("name").unwrap_or(&json!("")), "name": root_attr.get("name").unwrap_or(&json!("")), "album": root_album_name, "artist": if item_type == "station" { json!("") } else { json!(root_artist_str) }, "artists": parsed_artists, "coverUrl": artwork, "previewVideoUrl": if item_type == "video" { json!(root_preview_url) } else { json!("") }, "rawUrl": root_attr.get("url").unwrap_or(&json!(format!("https://music.apple.com/{}/{}/{}", used_sf, used_kind, item_id))), "trackCount": track_count, "upc": resolved_upc, "copyright": resolved_copyright, "recordLabel": root_record_label, "audioLocale": root_audio_locale, "genre": root_genre, "editorialNotes": clean_ed_notes, "releaseDate": root_release_date, "contentRating": root_attr.get("contentRating").unwrap_or(&json!("")), "audioTraits": root_attr.get("audioTraits").unwrap_or(&json!([])), "tracks": tracks,
         "composerName": root_attr.get("composerName").unwrap_or(&json!("")),
         "workName": root_attr.get("workName").unwrap_or(&json!("")),
         "attribution": root_attr.get("attribution").unwrap_or(&json!(""))
-    }))
+    });
+    if let Some(obj) = root_val.as_object_mut() {
+        obj.insert("albumArtist".to_string(), json!(root_album_artist));
+        obj.insert("albumTrackCount".to_string(), json!(album_track_count));
+        obj.insert("mvTrackNumber".to_string(), json!(mv_track_number));
+        obj.insert("mvDiscNumber".to_string(), json!(mv_disc_number));
+        obj.insert("durationInMillis".to_string(), json!(root_duration_ms));
+        obj.insert("isrc".to_string(), root_attr.get("isrc").unwrap_or(&json!("")).clone());
+        obj.insert("airDate".to_string(), json!(root_air_date));
+        obj.insert("episodeNumber".to_string(), json!(root_episode_number));
+        obj.insert("stationProviderName".to_string(), json!(station_provider_name));
+        obj.insert("stationArtistName".to_string(), json!(station_artist_name));
+        obj.insert("showName".to_string(), json!(station_show_name));
+        obj.insert("hostName".to_string(), json!(station_host_name));
+    }
+    Ok(root_val)
 }

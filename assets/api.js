@@ -197,36 +197,52 @@ export async function getAlbumDetails(item, lightweight = true, minRate = 0, for
                 : ((Array.isArray(item.artists) && item.artists.length > 0)
                     ? item.artists
                     : (realArtist ? splitArtists(realArtist) : []))));
-    const ret = { 
-        ...item, 
+    const firstTrack = Array.isArray(data.tracks) && data.tracks.length > 0 ? data.tracks[0] : null;
+    const ret = {
+        ...item,
+        _detailLoaded: true,
         id: data.id || item.id,
         type: data.type || item.type,
         source: data.source || item.source || ('apple_' + sf),
         name: realTitle,
         title: realTitle,
-        album: data.album || (data.tracks && data.tracks[0] && data.tracks[0].album) || item.album || '',
+        album: data.album || (firstTrack && firstTrack.album) || item.album || '',
         artist: realArtist,
+        albumArtist: data.albumArtist || (firstTrack && firstTrack.albumArtist) || item.albumArtist || '',
         artists: realArtists,
         coverUrl: data.coverUrl || item.coverUrl || '',
         previewVideoUrl: data.previewVideoUrl || item.previewVideoUrl || '',
         audioTraits: data.audioTraits || item.audioTraits || [],
         trackCount: data.trackCount || (data.tracks ? data.tracks.length : item.trackCount) || 0,
+        albumTrackCount: data.albumTrackCount || (firstTrack && firstTrack.albumTrackCount) || item.albumTrackCount || 0,
+        mvTrackNumber: data.mvTrackNumber || (firstTrack && firstTrack.mvTrackNumber) || item.mvTrackNumber || 0,
+        mvDiscNumber: data.mvDiscNumber || (firstTrack && firstTrack.mvDiscNumber) || item.mvDiscNumber || 0,
+        durationInMillis: data.durationInMillis || (firstTrack && firstTrack.durationInMillis) || item.durationInMillis || 0,
         releaseDate: data.releaseDate || item.releaseDate || '',
+        airDate: data.airDate || (firstTrack && firstTrack.airDate) || item.airDate || '',
+        episodeNumber: data.episodeNumber || (firstTrack && firstTrack.episodeNumber) || item.episodeNumber || 0,
+        stationProviderName: data.stationProviderName || (firstTrack && firstTrack.stationProviderName) || item.stationProviderName || '',
+        stationArtistName: data.stationArtistName || (firstTrack && firstTrack.stationArtistName) || item.stationArtistName || '',
+        showName: data.showName || (firstTrack && firstTrack.showName) || item.showName || '',
+        hostName: data.hostName || (firstTrack && firstTrack.hostName) || item.hostName || '',
         contentRating: data.contentRating || item.contentRating || '',
-        isrc: data.isrc || item.isrc || '',
+        isrc: data.isrc || (firstTrack && firstTrack.isrc) || item.isrc || '',
         upc: data.upc || item.upc || '',
         copyright: data.copyright || item.copyright || '',
         genre: data.genre || item.genre || '',
         recordLabel: data.recordLabel || item.recordLabel || '',
         audioLocale: data.audioLocale || item.audioLocale || '',
+        composerName: data.composerName || (firstTrack && firstTrack.composerName) || item.composerName || '',
+        workName: data.workName || (firstTrack && firstTrack.workName) || item.workName || '',
+        attribution: data.attribution || (firstTrack && firstTrack.attribution) || item.attribution || '',
         editorialNotes: data.editorialNotes || item.editorialNotes || '',
         description: data.editorialNotes || data.description || item.editorialNotes || item.description || '',
-        playParams: data.playParams || (data.attributes && data.attributes.playParams) || (data.tracks && data.tracks[0] && (data.tracks[0].playParams || (data.tracks[0].attributes && data.tracks[0].attributes.playParams))) || item.playParams || null,
+        playParams: data.playParams || (data.attributes && data.attributes.playParams) || (firstTrack && (firstTrack.playParams || (firstTrack.attributes && firstTrack.attributes.playParams))) || item.playParams || null,
         attributes: data.attributes || item.attributes || null,
-        stationHash: data.stationHash || (data.attributes && data.attributes.stationHash) || (data.tracks && data.tracks[0] && (data.tracks[0].stationHash || (data.tracks[0].attributes && data.tracks[0].attributes.stationHash))) || item.stationHash || null,
-        tracks: data.tracks || [], 
-        fullTitle: realTitle, 
-        fullArtist: realArtist 
+        stationHash: data.stationHash || (data.attributes && data.attributes.stationHash) || (firstTrack && (firstTrack.stationHash || (firstTrack.attributes && firstTrack.attributes.stationHash))) || item.stationHash || null,
+        tracks: data.tracks || [],
+        fullTitle: realTitle,
+        fullArtist: realArtist
     };
     
     const isStation = ret.type === 'station' || (ret.rawUrl && ret.rawUrl.includes('/station/'));
@@ -325,15 +341,51 @@ export async function loadMoreArtistWorks(typeKey) {
 function createFallbackFileHandle(name) {
     let chunks = [];
     let fileBlob = null;
+    const toU8 = async (data) => {
+        if (data instanceof Uint8Array) return data;
+        if (ArrayBuffer.isView(data)) return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+        if (data instanceof ArrayBuffer) return new Uint8Array(data);
+        if (typeof Blob !== 'undefined' && data instanceof Blob) return new Uint8Array(await data.arrayBuffer());
+        return new Uint8Array(0);
+    };
+    const writeAt = (pos, src) => {
+        let totalLen = 0;
+        for (let i = 0; i < chunks.length; i++) totalLen += chunks[i].byteLength;
+        if (pos >= totalLen) {
+            if (pos > totalLen) chunks.push(new Uint8Array(pos - totalLen));
+            chunks.push(src.slice());
+            return;
+        }
+        let cursor = 0;
+        let srcOff = 0;
+        for (let i = 0; i < chunks.length && srcOff < src.byteLength; i++) {
+            const c = chunks[i];
+            const cEnd = cursor + c.byteLength;
+            if (pos + srcOff < cEnd) {
+                const startInC = (pos + srcOff) - cursor;
+                const copyLen = Math.min(c.byteLength - startInC, src.byteLength - srcOff);
+                c.set(src.subarray(srcOff, srcOff + copyLen), startInC);
+                srcOff += copyLen;
+            }
+            cursor = cEnd;
+        }
+        if (srcOff < src.byteLength) {
+            chunks.push(src.slice(srcOff));
+        }
+    };
     return {
         name,
         kind: 'file',
+        _isFallback: true,
+        _snapshotBlob() {
+            return new Blob(chunks);
+        },
         async createWritable() {
             chunks = [];
             let stream;
             if (typeof WritableStream !== 'undefined') {
                 stream = new WritableStream({
-                    write(chunk) { chunks.push(chunk); },
+                    async write(chunk) { chunks.push(await toU8(chunk)); },
                     close() {
                         fileBlob = new Blob(chunks);
                         if (!name.endsWith('.tmp')) {
@@ -351,14 +403,13 @@ function createFallbackFileHandle(name) {
             }
             stream.write = async (chunk) => {
                 if (chunk && typeof chunk === 'object' && chunk.type === 'write' && typeof chunk.position === 'number' && chunk.data) {
-                    if (chunks.length > 0 && chunks[0] instanceof Uint8Array && chunk.position + chunk.data.byteLength <= chunks[0].byteLength) {
-                        chunks[0].set(new Uint8Array(chunk.data.buffer || chunk.data, chunk.data.byteOffset || 0, chunk.data.byteLength), chunk.position);
-                        return;
-                    }
-                    chunks.push(chunk.data);
+                    writeAt(chunk.position, await toU8(chunk.data));
                     return;
                 }
-                chunks.push(chunk);
+                chunks.push(await toU8(chunk));
+            };
+            stream.abort = async () => {
+                chunks = [];
             };
             stream.close = async () => {
                 fileBlob = new Blob(chunks);
@@ -636,6 +687,343 @@ function buildFlacHeader(streamInfo34, metaObj, coverBuf) {
         off += 4 + len;
     }
     return out;
+}
+
+function normalizeReleaseDate(dateStr) {
+    const s = String(dateStr || '').trim();
+    const idx = s.indexOf('T');
+    return idx > 0 ? s.slice(0, idx) : s;
+}
+
+function cleanNotesText(raw) {
+    return String(raw || '')
+        .replace(/<[^>]*>/g, '')
+        .split(/\r?\n/)
+        .map(s => s.trim())
+        .filter(Boolean)
+        .join('\n');
+}
+
+function getTrackHeight(videoTrack) {
+    if (!videoTrack) return 0;
+    if (videoTrack.resolution && videoTrack.resolution.height) return Number(videoTrack.resolution.height) || 0;
+    if (videoTrack.height) return Number(videoTrack.height) || 0;
+    const m = String(videoTrack.RESOLUTION || videoTrack.resolution || '').match(/(\d+)x(\d+)/i);
+    return m ? parseInt(m[2], 10) : 0;
+}
+
+function applyStreamMediaMeta(metaObj, selectedVideo, selectedAudio) {
+    if (selectedVideo) {
+        if (!metaObj.mediaType) metaObj.mediaType = 6;
+        if (!metaObj.hdVideo) {
+            const h = getTrackHeight(selectedVideo);
+            if (h >= 2160) metaObj.hdVideo = 3;
+            else if (h >= 1080) metaObj.hdVideo = 2;
+            else if (h >= 720) metaObj.hdVideo = 1;
+        }
+    }
+    if (selectedAudio) {
+        const audioInfo = `${selectedAudio.codec || ''} ${selectedAudio.CODECS || ''} ${selectedAudio.codecs || ''} ${selectedAudio['GROUP-ID'] || ''} ${selectedAudio.groupId || ''}`.toLowerCase();
+        if (document.getElementById('meta_codec')?.checked !== false && !metaObj.codec) {
+            if (audioInfo.includes('ec-3') || audioInfo.includes('ec3') || audioInfo.includes('atmos')) {
+                metaObj.codec = 'ec-3';
+            } else if (audioInfo.includes('ac-3') || audioInfo.includes('ac3')) {
+                metaObj.codec = 'ac-3';
+            } else if (audioInfo.includes('alac')) {
+                metaObj.codec = 'alac';
+            } else if (audioInfo.includes('mp4a') || audioInfo.includes('aac')) {
+                metaObj.codec = 'aac';
+            }
+        }
+        if (!metaObj.mixer && (audioInfo.includes('atmos') || audioInfo.includes('ec-3') || audioInfo.includes('ec3'))) {
+            metaObj.mixer = 'atmos';
+        }
+    }
+    return metaObj;
+}
+
+function buildStationMetaObj(fullItem, trackData, selectedVideo, selectedAudio) {
+    const t = trackData || {};
+    const title = String(fullItem.name || fullItem.title || t.title || t.name || 'Apple Music Station').trim();
+    const showName = String(fullItem.showName || t.showName || '').trim();
+    const hostName = String(fullItem.hostName || t.hostName || '').trim();
+    const providerName = String(fullItem.stationProviderName || t.stationProviderName || '').trim();
+    const rawArtist = String(fullItem.stationArtistName || t.stationArtistName || '').trim();
+
+    const artistName = rawArtist || hostName || showName || providerName || 'Apple Music Station';
+    const albumArtist = showName || hostName || providerName || artistName;
+    const albumName = showName || providerName || title;
+    const relDate = normalizeReleaseDate(fullItem.airDate || t.airDate || fullItem.releaseDate || t.releaseDate || '');
+    const desc = cleanNotesText(fullItem.editorialNotes || fullItem.description || t.editorialNotes || t.description || '');
+    const comment = desc ? `©Copyright Apple Music：${desc}` : '';
+    const ratingStr = String(fullItem.contentRating || t.contentRating || '').toLowerCase();
+    const episodeNum = Number(fullItem.episodeNumber || t.episodeNumber || 0);
+    const durMs = Number(fullItem.durationInMillis || t.durationInMillis || 0);
+
+    const metaObj = {};
+    if (document.getElementById('meta_title')?.checked !== false) metaObj.title = title;
+    if (document.getElementById('meta_artist')?.checked !== false) metaObj.artist = artistName;
+    if (document.getElementById('meta_albumArtist')?.checked !== false) metaObj.albumArtist = albumArtist;
+    if (document.getElementById('meta_album')?.checked !== false) metaObj.album = albumName;
+    if (document.getElementById('meta_genre')?.checked !== false) metaObj.genre = 'Episode';
+    if (document.getElementById('meta_year')?.checked !== false && relDate) {
+        metaObj.releaseDate = relDate;
+        metaObj.year = relDate.slice(0, 4);
+    }
+    if (document.getElementById('meta_copyright')?.checked !== false) {
+        metaObj.copyright = String(fullItem.copyright || t.copyright || '').trim();
+    }
+    if (document.getElementById('meta_label')?.checked !== false) {
+        metaObj.recordLabel = providerName;
+    }
+    if (document.getElementById('meta_audioLocale')?.checked !== false) {
+        metaObj.audioLocale = String(fullItem.audioLocale || t.audioLocale || '').trim();
+    }
+    if (document.getElementById('meta_track')?.checked !== false) {
+        metaObj.trackNumber = episodeNum > 0 ? episodeNum : 1;
+        metaObj.totalTracks = episodeNum > 0 ? 0 : 1;
+    }
+    if (document.getElementById('meta_disc')?.checked !== false) {
+        metaObj.discNumber = 1;
+        metaObj.totalDiscs = 1;
+    }
+    if (document.getElementById('meta_explicit')?.checked !== false) {
+        if (ratingStr === 'explicit') {
+            metaObj.rtng = 1;
+            metaObj.explicit = true;
+            metaObj.parentalWarning = true;
+        } else if (ratingStr === 'clean') {
+            metaObj.rtng = 2;
+        }
+    }
+    if (desc) {
+        metaObj.comment = comment;
+        metaObj.description = desc;
+    }
+    if (durMs > 0) metaObj.durationInMillis = durMs;
+    metaObj.mediaType = selectedVideo ? 6 : 1;
+    if (document.getElementById('meta_cover')?.checked !== false) {
+        metaObj.coverUrl = fullItem.coverUrl || t.coverUrl || '';
+    }
+    return applyStreamMediaMeta(metaObj, selectedVideo, selectedAudio);
+}
+
+function buildMvMetaObj(mvItem, trackData, parentMeta, trackCtx, selectedVideo, selectedAudio) {
+    const m = mvItem || {};
+    const t = trackData || {};
+    const ctx = trackCtx || {};
+    const tl = ctx.trackLight || {};
+
+    let title = String(m.name || m.title || t.title || t.name || tl.title || tl.name || '').trim();
+    let artistName = String(m.artist || m.fullArtist || t.artist || tl.artist || '').trim();
+    let albumArtist = String(m.albumArtist || t.albumArtist || artistName).trim();
+    let composer = String(m.composerName || t.composerName || '').trim();
+    let work = String(m.workName || t.workName || '').trim();
+    let albumTitle = String(m.album || t.album || '').trim();
+    let relDate = normalizeReleaseDate(m.releaseDate || t.releaseDate || '');
+    let copyright = String(m.copyright || t.copyright || '').trim();
+    let recordLabel = String(m.recordLabel || t.recordLabel || '').trim();
+    let audioLocale = String(m.audioLocale || t.audioLocale || '').trim();
+    let isrc = String(m.isrc || t.isrc || tl.isrc || '').trim();
+    let upc = String(m.upc || t.upc || '').trim();
+    let desc = cleanNotesText(m.editorialNotes || m.description || t.editorialNotes || t.description || '');
+    let trackNumber = Number(m.mvTrackNumber || t.mvTrackNumber || 0);
+    let totalTracks = Number(m.albumTrackCount || t.albumTrackCount || 0);
+    let discNumber = Number(m.mvDiscNumber || t.mvDiscNumber || 0);
+    let totalDiscs = 0;
+
+    if (parentMeta) {
+        if (parentMeta.type === 'playlist') {
+            if (!albumTitle) albumTitle = String(tl.album || '').trim();
+            if (!trackNumber) trackNumber = Number(tl.trackNumber || tl.track_number || 0);
+            if (!discNumber) discNumber = Number(tl.discNumber || tl.disk_number || tl.disc_number || 0);
+            if (!composer) composer = String(tl.composerName || '').trim();
+            if (!work) work = String(tl.workName || '').trim();
+            if (!audioLocale) audioLocale = String(tl.audioLocale || '').trim();
+            if (!relDate) relDate = normalizeReleaseDate(tl.releaseDate || '');
+        } else {
+            if (tl.album) albumTitle = String(tl.album).trim();
+            else if (!albumTitle) albumTitle = String(parentMeta.name || parentMeta.title || '').trim();
+            discNumber = Number(ctx.discNum || tl.discNumber || tl.disk_number || tl.disc_number || discNumber || 1);
+            totalDiscs = Number(ctx.totalDiscs || 1);
+            trackNumber = Number(ctx.trackNum || tl.trackNumber || tl.track_number || trackNumber || 1);
+            totalTracks = Number(ctx.tracksOnDisc || parentMeta.trackCount || totalTracks || 0);
+            if (parentMeta.artist) albumArtist = String(parentMeta.artist).trim();
+            if (parentMeta.copyright) copyright = String(parentMeta.copyright).trim();
+            if (parentMeta.upc) upc = String(parentMeta.upc).trim();
+            if (parentMeta.recordLabel) recordLabel = String(parentMeta.recordLabel).trim();
+            if (!composer) composer = String(tl.composerName || '').trim();
+            if (!work) work = String(tl.workName || '').trim();
+            if (!audioLocale) audioLocale = String(tl.audioLocale || parentMeta.audioLocale || '').trim();
+            if (!relDate) relDate = normalizeReleaseDate(parentMeta.releaseDate || '');
+            if (!desc) desc = cleanNotesText(parentMeta.editorialNotes || parentMeta.description || '');
+        }
+    }
+
+    const comment = desc ? `©Copyright Apple Music：${desc}` : '';
+    const ratingStr = String(m.contentRating || t.contentRating || tl.contentRating || '').toLowerCase();
+    const durMs = Number(m.durationInMillis || t.durationInMillis || tl.durationInMillis || 0);
+
+    const metaObj = {};
+    if (document.getElementById('meta_title')?.checked !== false) metaObj.title = title;
+    if (document.getElementById('meta_artist')?.checked !== false) metaObj.artist = artistName;
+    if (document.getElementById('meta_albumArtist')?.checked !== false) metaObj.albumArtist = albumArtist;
+    if (document.getElementById('meta_composer')?.checked !== false) {
+        metaObj.composer = composer;
+        metaObj.work = work;
+        metaObj.grouping = work;
+    }
+    if (document.getElementById('meta_album')?.checked !== false) metaObj.album = albumTitle;
+    if (document.getElementById('meta_genre')?.checked !== false) metaObj.genre = 'Music Video';
+    if (document.getElementById('meta_year')?.checked !== false && relDate) {
+        metaObj.releaseDate = relDate;
+        metaObj.year = relDate.slice(0, 4);
+    }
+    if (document.getElementById('meta_copyright')?.checked !== false) metaObj.copyright = copyright;
+    if (document.getElementById('meta_label')?.checked !== false) metaObj.recordLabel = recordLabel;
+    if (document.getElementById('meta_audioLocale')?.checked !== false) metaObj.audioLocale = audioLocale;
+    if (document.getElementById('meta_isrc')?.checked !== false) metaObj.isrc = isrc;
+    if (document.getElementById('meta_upc')?.checked !== false) metaObj.upc = upc;
+    if (document.getElementById('meta_track')?.checked !== false && (trackNumber > 0 || totalTracks > 0)) {
+        metaObj.trackNumber = trackNumber;
+        metaObj.totalTracks = totalTracks;
+    }
+    if (document.getElementById('meta_disc')?.checked !== false && (discNumber > 0 || totalDiscs > 0)) {
+        metaObj.discNumber = discNumber;
+        metaObj.totalDiscs = totalDiscs;
+    }
+    if (document.getElementById('meta_explicit')?.checked !== false) {
+        if (ratingStr === 'explicit') {
+            metaObj.rtng = 1;
+            metaObj.explicit = true;
+            metaObj.parentalWarning = true;
+        } else if (ratingStr === 'clean') {
+            metaObj.rtng = 2;
+        }
+    }
+    if (desc) {
+        metaObj.comment = comment;
+        metaObj.description = desc;
+    }
+    if (durMs > 0) metaObj.durationInMillis = durMs;
+    metaObj.mediaType = 6;
+    if (document.getElementById('meta_cover')?.checked !== false) {
+        metaObj.coverUrl = m.coverUrl || t.coverUrl || tl.coverUrl || (parentMeta && parentMeta.coverUrl) || '';
+    }
+    return applyStreamMediaMeta(metaObj, selectedVideo, selectedAudio);
+}
+
+async function writeMp4WithMetadata(srcFile, finalFileHandle, metaObj, coverBuf, isVideo) {
+    const mimeType = isVideo ? 'video/mp4' : 'audio/mp4';
+    let outBlob = srcFile;
+    try {
+        const fileSize = srcFile.size;
+        let pos = 0;
+        let moovOffset = -1;
+        let moovSize = 0;
+        let mdatOffset = -1;
+        let splitPos = -1;
+        let hasMoof = false;
+
+        while (pos + 8 <= fileSize) {
+            const hdrBuf = await srcFile.slice(pos, Math.min(pos + 16, fileSize)).arrayBuffer();
+            if (hdrBuf.byteLength < 8) break;
+            const dv = new DataView(hdrBuf);
+            let size = dv.getUint32(0, false);
+            const type = String.fromCharCode(dv.getUint8(4), dv.getUint8(5), dv.getUint8(6), dv.getUint8(7));
+            if (size === 1) {
+                if (hdrBuf.byteLength < 16) break;
+                size = dv.getUint32(8, false) * 4294967296 + dv.getUint32(12, false);
+            } else if (size === 0) {
+                size = fileSize - pos;
+            }
+            if (size < 8) break;
+            if (type === 'moov') {
+                moovOffset = pos;
+                moovSize = size;
+            } else if (type === 'mdat' && mdatOffset === -1) {
+                mdatOffset = pos;
+            } else if (type === 'moof') {
+                hasMoof = true;
+                if (splitPos === -1) splitPos = pos;
+            }
+            pos += size;
+        }
+
+        if (!hasMoof && moovOffset !== -1 && moovSize > 0) {
+            const tagMeta = { ...metaObj, durationInMillis: 0 };
+            const moovBuf = await srcFile.slice(moovOffset, moovOffset + moovSize).arrayBuffer();
+            const isMoovAfterMdat = mdatOffset !== -1 && moovOffset > mdatOffset;
+            const newMoovBuf = await injectMp4FreeformTags(moovBuf, tagMeta, coverBuf, isMoovAfterMdat ? Infinity : moovOffset);
+            outBlob = new Blob([
+                srcFile.slice(0, moovOffset),
+                newMoovBuf,
+                srcFile.slice(moovOffset + moovSize)
+            ], { type: mimeType });
+        } else if (hasMoof && splitPos > 0) {
+            const headerBuf = await srcFile.slice(0, splitPos).arrayBuffer();
+            const injectedHeader = await injectMp4FreeformTags(headerBuf, metaObj, coverBuf, 0);
+            let indexedBlob = null;
+            if (window.AmDecrypt && window.AmDecrypt.fmp4Index && typeof window.AmDecrypt.fmp4Index.buildIndexedFmp4Blob === 'function') {
+                indexedBlob = await window.AmDecrypt.fmp4Index.buildIndexedFmp4Blob(injectedHeader, srcFile, splitPos, mimeType);
+            }
+            if (indexedBlob) {
+                outBlob = indexedBlob;
+            } else {
+                const totalDelta = injectedHeader.byteLength - splitPos;
+                if (totalDelta === 0) {
+                    outBlob = new Blob([injectedHeader, srcFile.slice(splitPos)], { type: mimeType });
+                } else {
+                    const parts = [injectedHeader];
+                    let curOff = splitPos;
+                    let loopCnt = 0;
+                    while (curOff < fileSize) {
+                        if (++loopCnt % 2000 === 0) await new Promise(r => setTimeout(r, 0));
+                        const hdrSlice = await srcFile.slice(curOff, Math.min(curOff + 16, fileSize)).arrayBuffer();
+                        if (hdrSlice.byteLength < 8) {
+                            parts.push(srcFile.slice(curOff));
+                            break;
+                        }
+                        const dvH = new DataView(hdrSlice);
+                        let sz = dvH.getUint32(0, false);
+                        const tp = String.fromCharCode(dvH.getUint8(4), dvH.getUint8(5), dvH.getUint8(6), dvH.getUint8(7));
+                        let hdrLen = 8;
+                        if (sz === 1) {
+                            sz = dvH.getUint32(8, false) * 4294967296 + dvH.getUint32(12, false);
+                            hdrLen = 16;
+                        } else if (sz === 0) {
+                            sz = fileSize - curOff;
+                        }
+                        if (sz < hdrLen) {
+                            parts.push(srcFile.slice(curOff));
+                            break;
+                        }
+                        if (tp === 'moof') {
+                            const moofBuf = await srcFile.slice(curOff, curOff + sz).arrayBuffer();
+                            parts.push(await processFmp4Chunk(moofBuf, hdrLen, totalDelta));
+                        } else {
+                            parts.push(srcFile.slice(curOff, curOff + sz));
+                        }
+                        curOff += sz;
+                    }
+                    outBlob = new Blob(parts, { type: mimeType });
+                }
+            }
+        }
+    } catch (e) {
+        outBlob = srcFile;
+    }
+
+    const destWriter = await finalFileHandle.createWritable();
+    if (outBlob.stream) {
+        await outBlob.stream().pipeTo(destWriter);
+    } else {
+        const chunkSize = outBlob.size > 100 * 1024 * 1024 ? 8 * 1024 * 1024 : 2 * 1024 * 1024;
+        for (let i = 0; i < outBlob.size; i += chunkSize) {
+            await destWriter.write(await outBlob.slice(i, i + chunkSize).arrayBuffer());
+        }
+        await destWriter.close();
+    }
 }
 
 async function downloadSingleTrackInternal(item, trackData, trackTitle, dlUrl, progressPrefix = '', buttonElement = null, isSingleOrVideoMode = false, preloadedTrack = null) {
@@ -954,46 +1342,50 @@ async function downloadSingleTrackInternal(item, trackData, trackTitle, dlUrl, p
                         if (isFmp4 && splitPos > 0) {
                             const headerBuf = await sourceBlob.slice(0, splitPos).arrayBuffer();
                             const injectedHeader = await injectMp4FreeformTags(headerBuf, metaObj, coverBuf, 0);
-                            const totalDelta = injectedHeader.byteLength - splitPos;
-                            
-                            if (totalDelta === 0) {
-                                finalBlobToWrite = new Blob([injectedHeader, sourceBlob.slice(splitPos)], { type: sourceBlob.type || 'audio/mp4' });
+                            let indexedBlob = null;
+                            if (window.AmDecrypt && window.AmDecrypt.fmp4Index && typeof window.AmDecrypt.fmp4Index.buildIndexedFmp4Blob === 'function') {
+                                indexedBlob = await window.AmDecrypt.fmp4Index.buildIndexedFmp4Blob(injectedHeader, sourceBlob, splitPos, sourceBlob.type || 'audio/mp4');
+                            }
+                            if (indexedBlob) {
+                                finalBlobToWrite = indexedBlob;
                             } else {
-                                const parts = [injectedHeader];
-                                let currentOffset = splitPos;
-                                let fmp4LoopCounter = 0;
-                                
-                                while (currentOffset < fileSize) {
-                                    if (++fmp4LoopCounter % 2000 === 0) await new Promise(r => setTimeout(r, 0));
-                                    const headerSlice = await sourceBlob.slice(currentOffset, currentOffset + 8).arrayBuffer();
-                                    if (headerSlice.byteLength < 8) {
-                                        parts.push(sourceBlob.slice(currentOffset));
-                                        break;
+                                const totalDelta = injectedHeader.byteLength - splitPos;
+                                if (totalDelta === 0) {
+                                    finalBlobToWrite = new Blob([injectedHeader, sourceBlob.slice(splitPos)], { type: sourceBlob.type || 'audio/mp4' });
+                                } else {
+                                    const parts = [injectedHeader];
+                                    let currentOffset = splitPos;
+                                    let fmp4LoopCounter = 0;
+                                    while (currentOffset < fileSize) {
+                                        if (++fmp4LoopCounter % 2000 === 0) await new Promise(r => setTimeout(r, 0));
+                                        const headerSlice = await sourceBlob.slice(currentOffset, currentOffset + 8).arrayBuffer();
+                                        if (headerSlice.byteLength < 8) {
+                                            parts.push(sourceBlob.slice(currentOffset));
+                                            break;
+                                        }
+                                        const dvHeader = new DataView(headerSlice);
+                                        let size = dvHeader.getUint32(0, false);
+                                        const type = String.fromCharCode(dvHeader.getUint8(4), dvHeader.getUint8(5), dvHeader.getUint8(6), dvHeader.getUint8(7));
+                                        let headerLen = 8;
+                                        if (size === 1) {
+                                            const extSlice = await sourceBlob.slice(currentOffset + 8, currentOffset + 16).arrayBuffer();
+                                            const extDv = new DataView(extSlice);
+                                            size = extDv.getUint32(0, false) * 4294967296 + extDv.getUint32(4, false);
+                                            headerLen = 16;
+                                        } else if (size === 0) {
+                                            size = fileSize - currentOffset;
+                                        }
+                                        if (type === 'moof') {
+                                            const moofBuf = await sourceBlob.slice(currentOffset, currentOffset + size).arrayBuffer();
+                                            const processedMoofBuf = await processFmp4Chunk(moofBuf, headerLen, totalDelta);
+                                            parts.push(processedMoofBuf);
+                                        } else {
+                                            parts.push(sourceBlob.slice(currentOffset, currentOffset + size));
+                                        }
+                                        currentOffset += size;
                                     }
-                                    const dvHeader = new DataView(headerSlice);
-                                    let size = dvHeader.getUint32(0, false);
-                                    const type = String.fromCharCode(dvHeader.getUint8(4), dvHeader.getUint8(5), dvHeader.getUint8(6), dvHeader.getUint8(7));
-                                    
-                                    let headerLen = 8;
-                                    if (size === 1) {
-                                        const extSlice = await sourceBlob.slice(currentOffset + 8, currentOffset + 16).arrayBuffer();
-                                        const extDv = new DataView(extSlice);
-                                        size = extDv.getUint32(0, false) * 4294967296 + extDv.getUint32(4, false);
-                                        headerLen = 16;
-                                    } else if (size === 0) {
-                                        size = fileSize - currentOffset;
-                                    }
-                                    
-                                    if (type === 'moof') {
-                                        const moofBuf = await sourceBlob.slice(currentOffset, currentOffset + size).arrayBuffer();
-                                        const processedMoofBuf = await processFmp4Chunk(moofBuf, headerLen, totalDelta);
-                                        parts.push(processedMoofBuf);
-                                    } else {
-                                        parts.push(sourceBlob.slice(currentOffset, currentOffset + size));
-                                    }
-                                    currentOffset += size;
+                                    finalBlobToWrite = new Blob(parts, { type: sourceBlob.type || 'audio/mp4' });
                                 }
-                                finalBlobToWrite = new Blob(parts, { type: sourceBlob.type || 'audio/mp4' });
                             }
                         } else if (moovOffset !== -1) {
                             const moovBlob = sourceBlob.slice(moovOffset, moovOffset + moovSize);
@@ -1105,67 +1497,68 @@ async function downloadSingleTrackInternal(item, trackData, trackTitle, dlUrl, p
             }
         }
 
-        metaObj = {};
-        if (document.getElementById('meta_title')?.checked !== false) metaObj.title = trackData.title || trackTitle || safeName;
-        if (document.getElementById('meta_artist')?.checked !== false) metaObj.artist = isSingleFileStationReq ? 'Apple Music Station' : (trackData.artist || item.artist || item.fullArtist);
-        if (document.getElementById('meta_albumArtist')?.checked !== false) metaObj.albumArtist = isSingleFileStationReq ? 'Apple Music Station' : (trackData.artist || item.artist || item.fullArtist);
-        if (document.getElementById('meta_composer')?.checked !== false) {
-            metaObj.composer = composerStr;
-            metaObj.work = workStr && composerStr ? `${workStr} (${composerStr})` : workStr;
-            metaObj.movement = trackData.movementName || item.movementName || '';
-        }
-        if (document.getElementById('meta_album')?.checked !== false) metaObj.album = isSingleFileStationReq ? 'Apple Music Station' : (isCurrentStationReq ? (item.name || item.title || '未知电台') : (trackData.album || item.album || item.name || item.fullTitle));
-        if (document.getElementById('meta_track')?.checked !== false) {
-            metaObj.trackNumber = isSingleFileStationReq ? 1 : (trackData.trackNumber || trackData.track_number || 1);
-            metaObj.totalTracks = isSingleFileStationReq ? 1 : calcTotalTracks;
-        }
-        if (document.getElementById('meta_disc')?.checked !== false) {
-        metaObj.discNumber = calcDiscNumber;
-        metaObj.totalDiscs = calcTotalDiscs;
-        }
-        if (document.getElementById('meta_year')?.checked !== false) {
-            metaObj.releaseDate = item.releaseDate || trackData.releaseDate || '';
-            metaObj.year = (item.releaseDate || trackData.releaseDate || '').substring(0, 4);
-        }
-        if (document.getElementById('meta_genre')?.checked !== false) metaObj.genre = isSingleFileStationReq ? '单集广播' : (trackData.genre || item.genre || '');
-        if (document.getElementById('meta_copyright')?.checked !== false) {
-            metaObj.copyright = trackData.copyright || item.copyright || '';
-        }
-        if (document.getElementById('meta_upc')?.checked !== false) metaObj.upc = trackData.upc || item.upc || '';
-        if (document.getElementById('meta_isrc')?.checked !== false) metaObj.isrc = trackData.isrc || item.isrc || '';
-        if (document.getElementById('meta_label')?.checked !== false) metaObj.recordLabel = trackData.recordLabel || item.recordLabel || '';
-        if (document.getElementById('meta_audioLocale')?.checked !== false) metaObj.audioLocale = trackData.audioLocale || item.audioLocale || '';
-        if (document.getElementById('meta_codec')?.checked !== false) {
-            if (isFlacTarget) metaObj.codec = 'Free Lossless Audio Codec';
-            else if (codecStr === 'ALAC') metaObj.codec = 'Apple Lossless Audio Codec';
-            else if (codecStr === 'ATMOS' || codecStr.includes('EC-3') || codecStr.includes('EC3') || codecStr.includes('AC-3') || codecStr.includes('AC3')) metaObj.codec = 'AC-3, E-AC-3, E-AC-3 JOC';
-            else if (codecStr === 'AAC') metaObj.codec = 'Advanced Audio Coding';
-        }
-        if (codecStr === 'ATMOS' || codecStr.includes('EC-3') || codecStr.includes('EC3')) {
-            metaObj.mixer = 'atmos';
-        }
-        
-        if (document.getElementById('meta_lyrics')?.checked !== false) {
-            metaObj.lyrics = embedLyricsText;
-        }
-        
-        if (document.getElementById('meta_explicit')?.checked !== false) {
-            if (trackData.contentRating === 'explicit') {
-                metaObj.explicit = true;
-                metaObj.parentalWarning = true;
-                metaObj.rtng = 1;
+        if (isSingleFileStationReq) {
+            metaObj = buildStationMetaObj(item, trackData, null, null);
+            if (!metaObj.durationInMillis && durMs > 0) metaObj.durationInMillis = durMs;
+        } else {
+            metaObj = {};
+            if (document.getElementById('meta_title')?.checked !== false) metaObj.title = trackData.title || trackTitle || safeName;
+            if (document.getElementById('meta_artist')?.checked !== false) metaObj.artist = trackData.artist || item.artist || item.fullArtist;
+            if (document.getElementById('meta_albumArtist')?.checked !== false) metaObj.albumArtist = trackData.artist || item.artist || item.fullArtist;
+            if (document.getElementById('meta_composer')?.checked !== false) {
+                metaObj.composer = composerStr;
+                metaObj.work = workStr && composerStr ? `${workStr} (${composerStr})` : workStr;
+                metaObj.movement = trackData.movementName || item.movementName || '';
             }
-        }
-
-        metaObj.comment = cleanComment;
-        metaObj.description = cleanComment;
-        metaObj.durationInMillis = durMs;
-
-        if (!isVideo && document.getElementById('meta_cover')?.checked !== false) {
-            metaObj.coverUrl = trackData.coverUrl || item.coverUrl;
-            metaObj.picture = trackData.coverUrl || item.coverUrl;
-            metaObj.cover = trackData.coverUrl || item.coverUrl;
-            metaObj.artwork = trackData.coverUrl || item.coverUrl;
+            if (document.getElementById('meta_album')?.checked !== false) metaObj.album = isCurrentStationReq ? (item.name || item.title || '未知电台') : (trackData.album || item.album || item.name || item.fullTitle);
+            if (document.getElementById('meta_track')?.checked !== false) {
+                metaObj.trackNumber = trackData.trackNumber || trackData.track_number || 1;
+                metaObj.totalTracks = calcTotalTracks;
+            }
+            if (document.getElementById('meta_disc')?.checked !== false) {
+                metaObj.discNumber = calcDiscNumber;
+                metaObj.totalDiscs = calcTotalDiscs;
+            }
+            if (document.getElementById('meta_year')?.checked !== false) {
+                metaObj.releaseDate = item.releaseDate || trackData.releaseDate || '';
+                metaObj.year = (item.releaseDate || trackData.releaseDate || '').substring(0, 4);
+            }
+            if (document.getElementById('meta_genre')?.checked !== false) metaObj.genre = trackData.genre || item.genre || '';
+            if (document.getElementById('meta_copyright')?.checked !== false) {
+                metaObj.copyright = trackData.copyright || item.copyright || '';
+            }
+            if (document.getElementById('meta_upc')?.checked !== false) metaObj.upc = trackData.upc || item.upc || '';
+            if (document.getElementById('meta_isrc')?.checked !== false) metaObj.isrc = trackData.isrc || item.isrc || '';
+            if (document.getElementById('meta_label')?.checked !== false) metaObj.recordLabel = trackData.recordLabel || item.recordLabel || '';
+            if (document.getElementById('meta_audioLocale')?.checked !== false) metaObj.audioLocale = trackData.audioLocale || item.audioLocale || '';
+            if (document.getElementById('meta_codec')?.checked !== false) {
+                if (isFlacTarget) metaObj.codec = 'Free Lossless Audio Codec';
+                else if (codecStr === 'ALAC') metaObj.codec = 'Apple Lossless Audio Codec';
+                else if (codecStr === 'ATMOS' || codecStr.includes('EC-3') || codecStr.includes('EC3') || codecStr.includes('AC-3') || codecStr.includes('AC3')) metaObj.codec = 'AC-3, E-AC-3, E-AC-3 JOC';
+                else if (codecStr === 'AAC') metaObj.codec = 'Advanced Audio Coding';
+            }
+            if (codecStr === 'ATMOS' || codecStr.includes('EC-3') || codecStr.includes('EC3')) {
+                metaObj.mixer = 'atmos';
+            }
+            if (document.getElementById('meta_lyrics')?.checked !== false) {
+                metaObj.lyrics = embedLyricsText;
+            }
+            if (document.getElementById('meta_explicit')?.checked !== false) {
+                if (trackData.contentRating === 'explicit') {
+                    metaObj.explicit = true;
+                    metaObj.parentalWarning = true;
+                    metaObj.rtng = 1;
+                }
+            }
+            metaObj.comment = cleanComment;
+            metaObj.description = cleanComment;
+            metaObj.durationInMillis = durMs;
+            if (!isVideo && document.getElementById('meta_cover')?.checked !== false) {
+                metaObj.coverUrl = trackData.coverUrl || item.coverUrl;
+                metaObj.picture = trackData.coverUrl || item.coverUrl;
+                metaObj.cover = trackData.coverUrl || item.coverUrl;
+                metaObj.artwork = trackData.coverUrl || item.coverUrl;
+            }
         }
 
         if (track && typeof track === 'object') {
@@ -1185,8 +1578,8 @@ async function downloadSingleTrackInternal(item, trackData, trackTitle, dlUrl, p
         let usedDirectWrite = false;
         
         if (isSingleFileStationReq) {
-            const { downloadRadio, fetchMaster } = await import('/assets/mv/engine.mjs?v=0.0.6');
-            const { parseMaster } = await import('/assets/mv/hls.mjs?v=0.0.2');
+            const { downloadRadio, fetchMaster } = await import('/assets/mv/engine.mjs');
+            const { parseMaster } = await import('/assets/mv/hls.mjs');
             
             let mvId = trackData.id || item.id;
             const sf = item.source ? item.source.replace('apple_', '') : getCurrentRegion();
@@ -1235,6 +1628,7 @@ async function downloadSingleTrackInternal(item, trackData, trackTitle, dlUrl, p
                 audioTrack = { url: dlUrl };
             }
             
+            applyStreamMediaMeta(metaObj, null, audioTrack);
             const resultObj = await downloadRadio({
                 asset: asset,
                 stationId: mvId,
@@ -1399,7 +1793,9 @@ export async function startBrowserDownload(item, trackTitle, trackId, buttonElem
         const mvItem = isVideoTrack ? Object.assign({}, matchedTrack, {
             artist: matchedTrack.artist || item.artist,
             coverUrl: matchedTrack.coverUrl || item.coverUrl,
-            source: item.source || 'apple_cn'
+            source: item.source || 'apple_cn',
+            _detailLoaded: false,
+            _parentItem: item
         }) : item;
         return startAlbumBrowserDownload(mvItem, buttonElement, 'hires');
     }
@@ -1646,7 +2042,7 @@ export async function startAlbumBrowserDownload(item, buttonElement, quality = '
             try {
                 ui.updateToastProgress({ status: 'running', trackName: isSingleFileStation ? '正在获取电台信息...' : '正在获取视频信息...', percent: 0, speed: '0.00 KB/s' });
                 
-                const hasBasicMvInfo = item.id && !String(item.id).startsWith('direct_') && item.name && item.artist;
+                const hasBasicMvInfo = Boolean(item._detailLoaded && item.id && !String(item.id).startsWith('direct_'));
                 const fullItem = hasBasicMvInfo ? item : await getAlbumDetails(item, true);
                 const mvTitle = fullItem.name || fullItem.title || item.name || (isSingleFileStation ? '电台' : 'MV 视频');
                 
@@ -1722,8 +2118,8 @@ export async function startAlbumBrowserDownload(item, buttonElement, quality = '
                 };
 
                 if (isSingleFileStation) {
-                    const { downloadRadio, fetchMaster } = await import('/assets/mv/engine.mjs?v=0.0.4');
-                    const { parseMaster, recommendedAudio } = await import('/assets/mv/hls.mjs?v=0.0.2');
+                    const { downloadRadio, fetchMaster } = await import('/assets/mv/engine.mjs');
+                    const { parseMaster, recommendedAudio } = await import('/assets/mv/hls.mjs');
                     
                     let masterUrlStr = '';
                     let masterBodyStr = '';
@@ -1833,125 +2229,24 @@ export async function startAlbumBrowserDownload(item, buttonElement, quality = '
                     });
                     
                     if (resultObj && resultObj.file) {
-                        try {
-                            ui.updateToastProgress({ status: 'running', trackName: finalFileName, speed: '正在封装', percent: '正在封装视频' });
-                            const rawCover = await coverPromise;
-                            const coverBuf = rawCover ? new Uint8Array(rawCover) : null;
-                            const metaObj = {
-                                title: fullItem.name || fullItem.title || '单集广播',
-                                artist: 'Apple Music Station',
-                                albumArtist: 'Apple Music Station',
-                                album: '单集广播',
-                                genre: '单集广播',
-                                trackNumber: 1,
-                                totalTracks: 1,
-                                discNumber: 1,
-                                totalDiscs: 1,
-                                coverUrl: fullItem.coverUrl,
-                                releaseDate: fullItem.releaseDate
-                            };
-                            const stationCodecRaw = ((selectedAudio && (selectedAudio.codec || selectedAudio.CODECS || selectedAudio.codecs || selectedAudio['GROUP-ID'] || selectedAudio.groupId)) || '').toLowerCase();
-                            if (document.getElementById('meta_codec')?.checked !== false) {
-                                if (stationCodecRaw.includes('alac')) metaObj.codec = 'Apple Lossless Audio Codec';
-                                else if (stationCodecRaw.includes('ec-3') || stationCodecRaw.includes('ec3') || stationCodecRaw.includes('ac-3') || stationCodecRaw.includes('ac3') || stationCodecRaw.includes('atmos')) metaObj.codec = 'AC-3, E-AC-3, E-AC-3 JOC';
-                                else metaObj.codec = 'Advanced Audio Coding';
-                            }
-                            if (stationCodecRaw.includes('ec-3') || stationCodecRaw.includes('ec3') || stationCodecRaw.includes('atmos')) {
-                                metaObj.mixer = 'atmos';
-                            }
-                            
-                            const srcFile = resultObj.file;
-                            const fileSize = srcFile.size;
-                            let pos = 0;
-                            let moovOffset = -1;
-                            let moovSize = 0;
-                            let mdatOffset = -1;
-                            let hasMoof = false;
-
-                            while (pos + 8 <= fileSize) {
-                                const hdrBuf = await srcFile.slice(pos, Math.min(pos + 16, fileSize)).arrayBuffer();
-                                if (hdrBuf.byteLength < 8) break;
-                                const dv = new DataView(hdrBuf);
-                                let size = dv.getUint32(0, false);
-                                const type = String.fromCharCode(dv.getUint8(4), dv.getUint8(5), dv.getUint8(6), dv.getUint8(7));
-                                if (size === 1) {
-                                    if (hdrBuf.byteLength < 16) break;
-                                    size = dv.getUint32(8, false) * 4294967296 + dv.getUint32(12, false);
-                                } else if (size === 0) {
-                                    size = fileSize - pos;
-                                }
-                                if (size < 8) break;
-                                if (type === 'moov') {
-                                    moovOffset = pos;
-                                    moovSize = size;
-                                } else if (type === 'mdat' && mdatOffset === -1) {
-                                    mdatOffset = pos;
-                                } else if (type === 'moof') {
-                                    hasMoof = true;
-                                }
-                                pos += size;
-                            }
-
-                            let outBlob = srcFile;
-                            if (!hasMoof && moovOffset !== -1 && moovSize > 0) {
-                                const moovBuf = await srcFile.slice(moovOffset, moovOffset + moovSize).arrayBuffer();
-                                const newMoovBuf = await injectMp4FreeformTags(moovBuf, metaObj, coverBuf, Infinity);
-                                if (mdatOffset !== -1 && moovOffset > mdatOffset) {
-                                    outBlob = new Blob([
-                                        srcFile.slice(0, moovOffset),
-                                        newMoovBuf,
-                                        srcFile.slice(moovOffset + moovSize)
-                                    ], { type: 'audio/mp4' });
-                                } else {
-                                    let freeHeader;
-                                    if (moovSize > 0xFFFFFFFF) {
-                                        freeHeader = new Uint8Array(16);
-                                        const hdDv = new DataView(freeHeader.buffer);
-                                        hdDv.setUint32(0, 1, false);
-                                        freeHeader.set([0x66, 0x72, 0x65, 0x65], 4);
-                                        hdDv.setUint32(8, Math.floor(moovSize / 4294967296), false);
-                                        hdDv.setUint32(12, moovSize >>> 0, false);
-                                    } else {
-                                        freeHeader = new Uint8Array(8);
-                                        new DataView(freeHeader.buffer).setUint32(0, moovSize, false);
-                                        freeHeader.set([0x66, 0x72, 0x65, 0x65], 4);
-                                    }
-                                    outBlob = new Blob([
-                                        srcFile.slice(0, moovOffset),
-                                        freeHeader,
-                                        srcFile.slice(moovOffset + freeHeader.byteLength, moovOffset + moovSize),
-                                        srcFile.slice(moovOffset + moovSize),
-                                        newMoovBuf
-                                    ], { type: 'audio/mp4' });
-                                }
-                            } else {
-                                const buffer = await srcFile.arrayBuffer();
-                                const newBuffer = await injectMp4FreeformTags(buffer, metaObj, coverBuf, 0);
-                                outBlob = new Blob([newBuffer], { type: 'audio/mp4' });
-                            }
-
-                            const destWriter = await finalFileHandle.createWritable();
-                            await outBlob.stream().pipeTo(destWriter);
-                        } catch (err) {
-                            const destWriter = await finalFileHandle.createWritable();
-                            await resultObj.file.stream().pipeTo(destWriter);
-                        }
+                        ui.updateToastProgress({ status: 'running', trackName: finalFileName, speed: '写入元数据', percent: 99 });
+                        const rawCover = document.getElementById('meta_cover')?.checked !== false ? await coverPromise : null;
+                        const coverBuf = rawCover ? new Uint8Array(rawCover) : null;
+                        const stationMeta = buildStationMetaObj(fullItem, fullItem.tracks && fullItem.tracks[0], selectedVideo, selectedAudio);
+                        await writeMp4WithMetadata(resultObj.file, finalFileHandle, stationMeta, coverBuf, Boolean(selectedVideo));
                     }
                 } else {
-                    const { fetchMaster, downloadMV } = await import('/assets/mv/engine.mjs?v=0.0.6');
-                    const { parseMaster, recommendedAudio } = await import('/assets/mv/hls.mjs?v=0.0.2');
-                        
+                    const { fetchMaster, downloadMV } = await import('/assets/mv/engine.mjs');
+                    const { parseMaster, recommendedAudio } = await import('/assets/mv/hls.mjs');
+
                     const clientMut = localStorage.getItem('set_media_user_token') || '';
                     const fm = await fetchMaster(mvId, sf, new AbortController().signal, clientMut);
                     const master = parseMaster(fm.masterBody, fm.masterUrl);
-                    
+
                     let { selectedVideo, selectedAudio } = selectMvTracks(master, targetMvRes, targetMvAudio, recommendedAudio);
-                    
-                    if (selectedVideo && (selectedVideo.kind === 'video' || selectedVideo.RESOLUTION)) {
-                        finalFileName = `${safeName}.mp4`;
-                    } else {
-                        finalFileName = `${safeName}.m4a`;
-                    }
+                    const isVideoOut = Boolean(selectedVideo && (selectedVideo.kind === 'video' || selectedVideo.RESOLUTION));
+
+                    finalFileName = `${safeName}.${isVideoOut ? 'mp4' : 'm4a'}`;
                     if (finalFileName !== initialGuessName) {
                         try {
                             const existingHandle = await targetDirHandle.getFileHandle(finalFileName);
@@ -1964,12 +2259,17 @@ export async function startAlbumBrowserDownload(item, buttonElement, quality = '
                     }
                     finalFileHandle = await targetDirHandle.getFileHandle(finalFileName, { create: true });
                     createdTargetFile = true;
-                    
+
+                    const mvCoverUrl = fullItem.coverUrl || item.coverUrl || '';
+                    const mvCoverKey = getResolvedCoverUrl(mvCoverUrl);
+                    const mvCoverPromise = (document.getElementById('meta_cover')?.checked !== false && mvCoverKey && !workerCoverKeys.has(mvCoverKey))
+                        ? fetchCoverBuffer(mvCoverUrl).catch(() => null)
+                        : Promise.resolve(null);
+
                     mvLastTime = Date.now();
                     mvLastBytes = 0;
                     resultObj = await downloadMV(mvId, selectedVideo, selectedAudio, {
                         signal: new AbortController().signal,
-                        fileHandle: finalFileHandle, 
                         sf: sf,
                         threads: m3u8Threads,
                         connections: m3u8Threads,
@@ -1977,6 +2277,41 @@ export async function startAlbumBrowserDownload(item, buttonElement, quality = '
                         onProgress: progressCb,
                         onDefrag: defragCb
                     });
+
+                    if (resultObj && resultObj.file) {
+                        ui.updateToastProgress({ status: 'running', trackName: finalFileName, speed: '写入元数据', percent: 99 });
+                        const rawCover = await mvCoverPromise;
+                        const coverBuf = rawCover ? new Uint8Array(rawCover) : null;
+                        let parentCtx = null;
+                        const parentMeta = item._parentItem || null;
+                        if (parentMeta && Array.isArray(parentMeta.tracks)) {
+                            const pTracks = parentMeta.tracks;
+                            const foundIdx = pTracks.findIndex(t => String(t.id) === String(mvId));
+                            if (foundIdx !== -1) {
+                                const matchedT = pTracks[foundIdx];
+                                const dNum = matchedT.disk_number || matchedT.disc_number || matchedT.discNumber || 1;
+                                const tDiscs = Math.max(1, ...pTracks.map(t => t.disk_number || t.disc_number || t.discNumber || 1));
+                                let tracksOnDisc = 0;
+                                let discPos = 0;
+                                for (let k = 0; k < pTracks.length; k++) {
+                                    const td = pTracks[k].disk_number || pTracks[k].disc_number || pTracks[k].discNumber || 1;
+                                    if (td === dNum) {
+                                        tracksOnDisc++;
+                                        if (k === foundIdx) discPos = tracksOnDisc;
+                                    }
+                                }
+                                parentCtx = {
+                                    trackLight: matchedT,
+                                    discNum: dNum,
+                                    totalDiscs: tDiscs,
+                                    trackNum: matchedT.trackNumber || matchedT.track_number || discPos || 1,
+                                    tracksOnDisc
+                                };
+                            }
+                        }
+                        const mvMeta = buildMvMetaObj(fullItem, fullItem.tracks && fullItem.tracks[0], parentMeta, parentCtx, selectedVideo, selectedAudio);
+                        await writeMp4WithMetadata(resultObj.file, finalFileHandle, mvMeta, coverBuf, isVideoOut);
+                    }
                 }
                 
                 ui.updateToastProgress({ status: 'finished', albumName: mvTitle, completedTracks: 1, totalTracks: 1, trackName: finalFileName, speed: '封装完成', percent: 100, coverUrl: fullItem.coverUrl || item.coverUrl });
@@ -2294,7 +2629,7 @@ export async function startAlbumBrowserDownload(item, buttonElement, quality = '
                             const heavyTrack = trackHeavy.tracks ? trackHeavy.tracks[0] : trackHeavy;
                             heavyTrack.disk_number = discNum;
                             heavyTrack.trackNumber = reorderedTrackNum;
-                            return { heavyTrack, isVideoTrack: true, dlUrl: '' };
+                            return { heavyTrack, trackHeavy, isVideoTrack: true, dlUrl: '' };
                         }
                         
                         let isTrackHires = false;
@@ -2387,7 +2722,7 @@ export async function startAlbumBrowserDownload(item, buttonElement, quality = '
                         });
 
                         try {
-                            const { heavyTrack, dlUrl, preloadedTrack, isVideoTrack } = await prepareTrackAt(i);
+                            const { heavyTrack, trackHeavy, dlUrl, preloadedTrack, isVideoTrack } = await prepareTrackAt(i);
                             
                             const isCurrentItemStation = (fullItem.type === 'station' || (fullItem.rawUrl && fullItem.rawUrl.includes('/station/'))) && !isVideoTrack;
                             const pParams = fullItem.playParams || (fullItem.attributes && fullItem.attributes.playParams) || (heavyTrack.playParams || (heavyTrack.attributes && heavyTrack.attributes.playParams));
@@ -2401,8 +2736,8 @@ export async function startAlbumBrowserDownload(item, buttonElement, quality = '
                                 let mvFinalFileName = '';
                                 let mvCreatedFile = false;
                                 try {
-                                    const { parseMaster, recommendedAudio } = await import('/assets/mv/hls.mjs?v=0.0.2');
-                                    const { fetchMaster, downloadMV } = await import('/assets/mv/engine.mjs?v=0.0.4');
+                                    const { parseMaster, recommendedAudio } = await import('/assets/mv/hls.mjs');
+                                    const { fetchMaster, downloadMV } = await import('/assets/mv/engine.mjs');
                                     
                                     let mvId = heavyTrack.id;
                                     if (!mvId || mvId.startsWith('direct_')) {
@@ -2475,44 +2810,74 @@ export async function startAlbumBrowserDownload(item, buttonElement, quality = '
                                     const m3u8SegmentsInput = document.getElementById('set_m3u8_segments');
                                     const m3u8Threads = m3u8SegmentsInput ? parseInt(m3u8SegmentsInput.value, 10) || 6 : 6;
 
-                                    const resultObj = await downloadMV(mvId, selectedVideo, selectedAudio, {
-                                        signal: new AbortController().signal,
-                                        fileHandle: finalFileHandle,
-                                        sf: sf,
-                                        threads: m3u8Threads,
-                                        connections: m3u8Threads,
-                                        concurrent: m3u8Threads,
-                                        onProgress: (value, bytes) => {
-                                            if (isDownloadCancelled) throw new Error();
-                                            const now = Date.now();
-                                            const dt = (now - mvLastTime) / 1000;
-                                            if (dt >= 0.5 || value === 1) {
-                                                const diff = Math.max(0, bytes - mvLastBytes);
-                                                const instantBps = diff / dt;
-                                                mvSpeedEma = mvSpeedEma === 0 ? instantBps : mvSpeedEma * 0.6 + instantBps * 0.4;
-                                                const speedStr = mvSpeedEma >= 1048576 ? (mvSpeedEma / 1048576).toFixed(2) + ' MB/s' : (mvSpeedEma / 1024).toFixed(1) + ' KB/s';
-                                                mvLastTime = now;
-                                                mvLastBytes = bytes;
+                                    const mvCoverUrl = (trackHeavy && trackHeavy.coverUrl) || heavyTrack.coverUrl || trackLight.coverUrl || fullItem.coverUrl || '';
+                                    const mvCoverKey = getResolvedCoverUrl(mvCoverUrl);
+                                    const mvCoverPromise = (document.getElementById('meta_cover')?.checked !== false && mvCoverKey && !workerCoverKeys.has(mvCoverKey))
+                                        ? fetchCoverBuffer(mvCoverUrl).catch(() => null)
+                                        : Promise.resolve(null);
+
+                                    let resultObj = null;
+                                    try {
+                                        resultObj = await downloadMV(mvId, selectedVideo, selectedAudio, {
+                                            signal: new AbortController().signal,
+                                            sf: sf,
+                                            threads: m3u8Threads,
+                                            connections: m3u8Threads,
+                                            concurrent: m3u8Threads,
+                                            onProgress: (value, bytes) => {
+                                                if (isDownloadCancelled) throw new Error();
+                                                const now = Date.now();
+                                                const dt = (now - mvLastTime) / 1000;
+                                                if (dt >= 0.5 || value === 1) {
+                                                    const diff = Math.max(0, bytes - mvLastBytes);
+                                                    const instantBps = diff / dt;
+                                                    mvSpeedEma = mvSpeedEma === 0 ? instantBps : mvSpeedEma * 0.6 + instantBps * 0.4;
+                                                    const speedStr = mvSpeedEma >= 1048576 ? (mvSpeedEma / 1048576).toFixed(2) + ' MB/s' : (mvSpeedEma / 1024).toFixed(1) + ' KB/s';
+                                                    mvLastTime = now;
+                                                    mvLastBytes = bytes;
+                                                    ui.updateToastProgress({
+                                                        status: 'running',
+                                                        trackName: trackTitle,
+                                                        speed: speedStr,
+                                                        percent: Math.round(value * 100)
+                                                    });
+                                                }
+                                            },
+                                            onDefrag: () => {
+                                                if (isDownloadCancelled) throw new Error('用户取消下载');
                                                 ui.updateToastProgress({
                                                     status: 'running',
                                                     trackName: trackTitle,
-                                                    speed: speedStr,
-                                                    percent: Math.round(value * 100)
+                                                    speed: '正在封装视频...',
+                                                    percent: 99
                                                 });
                                             }
-                                        },
-                                        onDefrag: () => {
-                                            if (isDownloadCancelled) throw new Error('用户取消下载');
+                                        });
+                                        if (resultObj && resultObj.file) {
                                             ui.updateToastProgress({
                                                 status: 'running',
                                                 trackName: trackTitle,
-                                                speed: '正在封装视频...',
-                                                percent: '视频封装完成'
+                                                speed: '写入元数据...',
+                                                percent: 99
                                             });
+                                            const rawCover = await mvCoverPromise;
+                                            const coverBuf = rawCover ? new Uint8Array(rawCover) : null;
+                                            const dNum = heavyTrack.disk_number || trackLight.disk_number || trackLight.disc_number || trackLight.discNumber || 1;
+                                            const metaToWrite = isSingleFileStation
+                                                ? buildStationMetaObj(fullItem, heavyTrack, selectedVideo, selectedAudio)
+                                                : buildMvMetaObj(trackHeavy || heavyTrack, heavyTrack, fullItem, {
+                                                    trackLight,
+                                                    discNum: dNum,
+                                                    totalDiscs,
+                                                    trackNum: reorderedTrackNum,
+                                                    tracksOnDisc: discCounts[dNum] || 0
+                                                }, selectedVideo, selectedAudio);
+                                            await writeMp4WithMetadata(resultObj.file, finalFileHandle, metaToWrite, coverBuf, Boolean(isVideoMux));
                                         }
-                                    });
-                                    if (resultObj && typeof resultObj.dispose === 'function') {
-                                        resultObj.dispose();
+                                    } finally {
+                                        if (resultObj && typeof resultObj.dispose === 'function') {
+                                            resultObj.dispose();
+                                        }
                                     }
                                 }
                                     ui.updateToastProgress({

@@ -2,7 +2,7 @@
   'use strict';
 
   const FIXED_KEY_URI = 'skd://itunes.apple.com/P000000000/s1/e1';
-  const WORKER_URL = '/assets/hook-worker.js?v=0.0.2';
+  const WORKER_URL = '/assets/hook-worker.js';
   const OPFS_DIR = 'downloads';
   const getDynamicConcurrency = () => {
     if (global.m3u8_segments) return global.m3u8_segments;
@@ -768,6 +768,689 @@
     }
   }
 
+  function readBoxHdrU8(u8, dv, pos, end) {
+    if (pos + 8 > end) return null;
+    let size = dv.getUint32(pos, false);
+    const type = String.fromCharCode(u8[pos + 4], u8[pos + 5], u8[pos + 6], u8[pos + 7]);
+    let hdr = 8;
+    if (size === 1) {
+      if (pos + 16 > end) return null;
+      size = dv.getUint32(pos + 8, false) * 4294967296 + dv.getUint32(pos + 12, false);
+      hdr = 16;
+    } else if (size === 0) {
+      size = end - pos;
+    }
+    if (size < hdr || pos + size > end) return null;
+    return { start: pos, dataStart: pos + hdr, end: pos + size, size, type };
+  }
+
+  function readChildBoxesU8(u8, dv, start, end) {
+    const list = [];
+    let pos = start;
+    while (pos + 8 <= end) {
+      const box = readBoxHdrU8(u8, dv, pos, end);
+      if (!box) break;
+      list.push(box);
+      pos = box.end;
+    }
+    return list;
+  }
+
+  function putU64(dv, off, val) {
+    const bi = typeof val === 'bigint' ? val : BigInt(Math.max(0, Math.floor(val)));
+    dv.setUint32(off, Number((bi >> 32n) & 0xffffffffn), false);
+    dv.setUint32(off + 4, Number(bi & 0xffffffffn), false);
+  }
+
+  function getU64(dv, off) {
+    return dv.getUint32(off, false) * 4294967296 + dv.getUint32(off + 4, false);
+  }
+
+  function buildFreeBox(size) {
+    if (size < 8) return new Uint8Array(0);
+    const buf = new Uint8Array(size);
+    new DataView(buf.buffer).setUint32(0, size >>> 0, false);
+    buf.set([0x66, 0x72, 0x65, 0x65], 4);
+    return buf;
+  }
+
+  function buildGlobalSidx(trackId, timescale, earliestPTS, firstOffset, frags) {
+    const size = 40 + 12 * frags.length;
+    const buf = new Uint8Array(size);
+    const dv = new DataView(buf.buffer);
+    dv.setUint32(0, size >>> 0, false);
+    buf.set([0x73, 0x69, 0x64, 0x78], 4);
+    buf[8] = 1;
+    dv.setUint32(12, trackId >>> 0, false);
+    dv.setUint32(16, timescale >>> 0, false);
+    putU64(dv, 20, earliestPTS);
+    putU64(dv, 28, firstOffset);
+    dv.setUint16(38, frags.length & 0xffff, false);
+    let off = 40;
+    for (let i = 0; i < frags.length; i++) {
+      const f = frags[i];
+      dv.setUint32(off, (f.size & 0x7fffffff) >>> 0, false);
+      dv.setUint32(off + 4, f.duration >>> 0, false);
+      dv.setUint32(off + 8, ((1 << 31) | (1 << 28)) >>> 0, false);
+      off += 12;
+    }
+    return buf;
+  }
+
+  function buildMfra(trackId, frags) {
+    const tfraSize = 24 + 19 * frags.length;
+    const mfroSize = 16;
+    const mfraSize = 8 + tfraSize + mfroSize;
+    const buf = new Uint8Array(mfraSize);
+    const dv = new DataView(buf.buffer);
+    dv.setUint32(0, mfraSize >>> 0, false);
+    buf.set([0x6d, 0x66, 0x72, 0x61], 4);
+    let off = 8;
+    dv.setUint32(off, tfraSize >>> 0, false);
+    buf.set([0x74, 0x66, 0x72, 0x61], off + 4);
+    buf[off + 8] = 1;
+    dv.setUint32(off + 12, trackId >>> 0, false);
+    dv.setUint32(off + 20, frags.length >>> 0, false);
+    off += 24;
+    for (let i = 0; i < frags.length; i++) {
+      const f = frags[i];
+      putU64(dv, off, f.baseTime);
+      putU64(dv, off + 8, f.moofOffset);
+      buf[off + 16] = 1;
+      buf[off + 17] = 1;
+      buf[off + 18] = 1;
+      off += 19;
+    }
+    dv.setUint32(off, mfroSize >>> 0, false);
+    buf.set([0x6d, 0x66, 0x72, 0x6f], off + 4);
+    dv.setUint32(off + 12, mfraSize >>> 0, false);
+    return buf;
+  }
+
+  function extractInitIndexInfo(initBufOrU8) {
+    const u8 = initBufOrU8 instanceof Uint8Array ? initBufOrU8 : new Uint8Array(initBufOrU8);
+    const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    const info = {
+      hasMvex: false,
+      movieTimescale: 0,
+      trackId: 0,
+      mediaTimescale: 0,
+      defaultSampleDur: 0,
+      defaultSampleSize: 0,
+      mvhdDur: null,
+      mehdDur: null,
+      tkhdDur: null,
+      mdhdDur: null,
+    };
+    const topBoxes = readChildBoxesU8(u8, dv, 0, u8.byteLength);
+    const moov = topBoxes.find((b) => b.type === 'moov');
+    if (!moov) return info;
+    const moovChildren = readChildBoxesU8(u8, dv, moov.dataStart, moov.end);
+
+    const mvhd = moovChildren.find((b) => b.type === 'mvhd');
+    if (mvhd && mvhd.dataStart < mvhd.end) {
+      const ver = u8[mvhd.dataStart];
+      const tsOff = mvhd.dataStart + (ver === 1 ? 20 : 12);
+      const durOff = mvhd.dataStart + (ver === 1 ? 24 : 16);
+      const durLen = ver === 1 ? 8 : 4;
+      if (tsOff + 4 <= mvhd.end) info.movieTimescale = dv.getUint32(tsOff, false);
+      if (durOff + durLen <= mvhd.end) info.mvhdDur = { offset: durOff, version: ver };
+    }
+
+    let chosen = null;
+    for (let i = 0; i < moovChildren.length; i++) {
+      const trak = moovChildren[i];
+      if (trak.type !== 'trak') continue;
+      const ti = { isAudio: false, trackId: 0, timescale: 0, tkhdDur: null, mdhdDur: null };
+      const trakChildren = readChildBoxesU8(u8, dv, trak.dataStart, trak.end);
+      const tkhd = trakChildren.find((b) => b.type === 'tkhd');
+      if (tkhd && tkhd.dataStart < tkhd.end) {
+        const ver = u8[tkhd.dataStart];
+        const idOff = tkhd.dataStart + (ver === 1 ? 20 : 12);
+        const durOff = tkhd.dataStart + (ver === 1 ? 28 : 20);
+        const durLen = ver === 1 ? 8 : 4;
+        if (idOff + 4 <= tkhd.end) ti.trackId = dv.getUint32(idOff, false);
+        if (durOff + durLen <= tkhd.end) ti.tkhdDur = { offset: durOff, version: ver };
+      }
+      const mdia = trakChildren.find((b) => b.type === 'mdia');
+      if (mdia) {
+        const mdiaChildren = readChildBoxesU8(u8, dv, mdia.dataStart, mdia.end);
+        const hdlr = mdiaChildren.find((b) => b.type === 'hdlr');
+        if (hdlr && hdlr.dataStart + 12 <= hdlr.end) {
+          const ht = String.fromCharCode(
+            u8[hdlr.dataStart + 8],
+            u8[hdlr.dataStart + 9],
+            u8[hdlr.dataStart + 10],
+            u8[hdlr.dataStart + 11]
+          );
+          if (ht === 'soun') ti.isAudio = true;
+        }
+        const mdhd = mdiaChildren.find((b) => b.type === 'mdhd');
+        if (mdhd && mdhd.dataStart < mdhd.end) {
+          const ver = u8[mdhd.dataStart];
+          const tsOff = mdhd.dataStart + (ver === 1 ? 20 : 12);
+          const durOff = mdhd.dataStart + (ver === 1 ? 24 : 16);
+          const durLen = ver === 1 ? 8 : 4;
+          if (tsOff + 4 <= mdhd.end) ti.timescale = dv.getUint32(tsOff, false);
+          if (durOff + durLen <= mdhd.end) ti.mdhdDur = { offset: durOff, version: ver };
+        }
+      }
+      if (!chosen || (ti.isAudio && !chosen.isAudio)) chosen = ti;
+    }
+
+    if (chosen) {
+      info.trackId = chosen.trackId;
+      info.mediaTimescale = chosen.timescale;
+      info.tkhdDur = chosen.tkhdDur;
+      info.mdhdDur = chosen.mdhdDur;
+    }
+    if (!info.movieTimescale) info.movieTimescale = 1000;
+    if (!info.trackId) info.trackId = 1;
+    if (!info.mediaTimescale) info.mediaTimescale = info.movieTimescale;
+
+    const mvex = moovChildren.find((b) => b.type === 'mvex');
+    if (mvex) {
+      info.hasMvex = true;
+      const mvexChildren = readChildBoxesU8(u8, dv, mvex.dataStart, mvex.end);
+      for (let i = 0; i < mvexChildren.length; i++) {
+        const child = mvexChildren[i];
+        if (child.type === 'mehd' && child.dataStart + 4 <= child.end) {
+          const ver = u8[child.dataStart];
+          const durLen = ver === 1 ? 8 : 4;
+          if (child.dataStart + 4 + durLen <= child.end) {
+            info.mehdDur = { offset: child.dataStart + 4, version: ver };
+          }
+        } else if (child.type === 'trex' && child.dataStart + 20 <= child.end) {
+          const tid = dv.getUint32(child.dataStart + 4, false);
+          if (tid === info.trackId || info.defaultSampleDur === 0) {
+            info.defaultSampleDur = dv.getUint32(child.dataStart + 12, false);
+            info.defaultSampleSize = dv.getUint32(child.dataStart + 16, false);
+          }
+        }
+      }
+    }
+    return info;
+  }
+
+  function scaleDurationBigInt(val, fromTS, toTS) {
+    const v = typeof val === 'bigint' ? val : BigInt(Math.max(0, Math.floor(val)));
+    if (v === 0n || !fromTS || !toTS || fromTS === toTS) return v;
+    const f = BigInt(fromTS);
+    const t = BigInt(toTS);
+    return (v * t + f / 2n) / f;
+  }
+
+  function encodeDurationField(field, val) {
+    const bi = typeof val === 'bigint' ? val : BigInt(Math.max(0, Math.floor(val)));
+    if (field.version === 1) {
+      const b = new Uint8Array(8);
+      putU64(new DataView(b.buffer), 0, bi);
+      return b;
+    }
+    const clamped = bi > 0xffffffffn ? 0xffffffff : Number(bi);
+    const b = new Uint8Array(4);
+    new DataView(b.buffer).setUint32(0, clamped >>> 0, false);
+    return b;
+  }
+
+  function patchInitDurationsInPlace(initU8, info, totalMediaDur) {
+    if (!totalMediaDur) return;
+    const mediaBi = BigInt(Math.max(0, Math.floor(totalMediaDur)));
+    const movieBi = scaleDurationBigInt(mediaBi, info.mediaTimescale, info.movieTimescale);
+    const pairs = [
+      [info.mvhdDur, movieBi],
+      [info.mehdDur, movieBi],
+      [info.tkhdDur, movieBi],
+      [info.mdhdDur, mediaBi],
+    ];
+    for (let i = 0; i < pairs.length; i++) {
+      const [field, val] = pairs[i];
+      if (!field) continue;
+      const enc = encodeDurationField(field, val);
+      if (field.offset + enc.byteLength <= initU8.byteLength) {
+        initU8.set(enc, field.offset);
+      }
+    }
+  }
+
+  async function patchInitDurationsWritable(writable, info, totalMediaDur) {
+    if (!totalMediaDur) return;
+    const mediaBi = BigInt(Math.max(0, Math.floor(totalMediaDur)));
+    const movieBi = scaleDurationBigInt(mediaBi, info.mediaTimescale, info.movieTimescale);
+    const pairs = [
+      [info.mvhdDur, movieBi],
+      [info.mehdDur, movieBi],
+      [info.tkhdDur, movieBi],
+      [info.mdhdDur, mediaBi],
+    ];
+    for (let i = 0; i < pairs.length; i++) {
+      const [field, val] = pairs[i];
+      if (!field) continue;
+      await writable.write({ type: 'write', position: field.offset, data: encodeDurationField(field, val) });
+    }
+  }
+
+  function patchMoofTfhdOffsetU8(moofU8, delta) {
+    if (!delta || moofU8.byteLength < 8) return;
+    const dv = new DataView(moofU8.buffer, moofU8.byteOffset, moofU8.byteLength);
+    const moof = readBoxHdrU8(moofU8, dv, 0, moofU8.byteLength);
+    if (!moof) return;
+    const children = readChildBoxesU8(moofU8, dv, moof.dataStart, moof.end);
+    for (let i = 0; i < children.length; i++) {
+      const child = children[i];
+      if (child.type !== 'traf') continue;
+      const tBoxes = readChildBoxesU8(moofU8, dv, child.dataStart, child.end);
+      for (let j = 0; j < tBoxes.length; j++) {
+        const tb = tBoxes[j];
+        if (tb.type === 'tfhd' && tb.dataStart + 8 <= tb.end) {
+          const flags = dv.getUint32(tb.dataStart, false) & 0xffffff;
+          if ((flags & 0x000001) && tb.dataStart + 16 <= tb.end) {
+            const pOff = tb.dataStart + 8;
+            putU64(dv, pOff, getU64(dv, pOff) + delta);
+          }
+        }
+      }
+    }
+  }
+
+  function normalizeAndIndexMoofMdat(
+    moofU8,
+    mdatLen,
+    mdatHdrLen,
+    moofOffset,
+    seqNum,
+    expectedBaseTime,
+    hasExpectedBaseTime,
+    initInfo,
+    extraDelta
+  ) {
+    const dv = new DataView(moofU8.buffer, moofU8.byteOffset, moofU8.byteLength);
+    const moofHdr = readBoxHdrU8(moofU8, dv, 0, moofU8.byteLength);
+    if (!moofHdr) throw new Error('无效的 moof 头');
+    const moofLen = moofU8.byteLength;
+    const expectedRelDataOff = moofLen + mdatHdrLen;
+    const mdatPayloadAbs = moofOffset + expectedRelDataOff;
+    const mdatEndAbs = moofOffset + moofLen + mdatLen;
+
+    let recorded = false;
+    let fragDur = 0;
+    let fragBaseTime = 0;
+    let hasPrimaryTraf = false;
+
+    const moofChildren = readChildBoxesU8(moofU8, dv, moofHdr.dataStart, moofHdr.end);
+    for (let i = 0; i < moofChildren.length; i++) {
+      const child = moofChildren[i];
+      if (child.type === 'mfhd') {
+        if (child.dataStart + 8 <= child.end) {
+          if (dv.getUint32(child.dataStart + 4, false) !== (seqNum >>> 0)) {
+            dv.setUint32(child.dataStart + 4, seqNum >>> 0, false);
+          }
+        }
+      } else if (child.type === 'traf') {
+        let trackId = 0;
+        let hasBaseDataOffset = false;
+        let baseDataOffsetOff = -1;
+        let baseDataOffset = 0;
+        let defSampleDur = initInfo.defaultSampleDur || 0;
+        let hasTfdt = false;
+        let tfdtVer = 0;
+        let tfdtOff = -1;
+        let tfdtBaseTime = 0;
+        let hasFirstTrunOff = false;
+        let firstTrunOffPos = -1;
+        let firstTrunDataOff = 0;
+        let trafDur = 0;
+
+        const trafChildren = readChildBoxesU8(moofU8, dv, child.dataStart, child.end);
+        for (let j = 0; j < trafChildren.length; j++) {
+          const tb = trafChildren[j];
+          if (tb.type === 'tfhd' && tb.dataStart + 8 <= tb.end) {
+            const flags = dv.getUint32(tb.dataStart, false) & 0xffffff;
+            trackId = dv.getUint32(tb.dataStart + 4, false);
+            let c = tb.dataStart + 8;
+            if (flags & 0x000001) {
+              if (c + 8 <= tb.end) {
+                hasBaseDataOffset = true;
+                baseDataOffsetOff = c;
+                baseDataOffset = getU64(dv, c);
+              }
+              c += 8;
+            }
+            if (flags & 0x000002) c += 4;
+            if (flags & 0x000008) {
+              if (c + 4 <= tb.end) defSampleDur = dv.getUint32(c, false);
+              c += 4;
+            }
+          } else if (tb.type === 'tfdt' && tb.dataStart + 4 <= tb.end) {
+            const ver = moofU8[tb.dataStart];
+            if (ver === 1 && tb.dataStart + 12 <= tb.end) {
+              hasTfdt = true;
+              tfdtVer = 1;
+              tfdtOff = tb.dataStart + 4;
+              tfdtBaseTime = getU64(dv, tfdtOff);
+            } else if (ver === 0 && tb.dataStart + 8 <= tb.end) {
+              hasTfdt = true;
+              tfdtVer = 0;
+              tfdtOff = tb.dataStart + 4;
+              tfdtBaseTime = dv.getUint32(tfdtOff, false);
+            }
+          } else if (tb.type === 'trun' && tb.dataStart + 8 <= tb.end) {
+            const flags = dv.getUint32(tb.dataStart, false) & 0xffffff;
+            const count = dv.getUint32(tb.dataStart + 4, false);
+            let c = tb.dataStart + 8;
+            if (flags & 0x000001) {
+              if (c + 4 <= tb.end && !hasFirstTrunOff) {
+                hasFirstTrunOff = true;
+                firstTrunOffPos = c;
+                firstTrunDataOff = dv.getInt32(c, false);
+              }
+              c += 4;
+            }
+            if (flags & 0x000004) c += 4;
+            const hasDur = (flags & 0x000100) !== 0;
+            const hasSize = (flags & 0x000200) !== 0;
+            const hasFlags = (flags & 0x000400) !== 0;
+            const hasCto = (flags & 0x000800) !== 0;
+            if (!hasDur) {
+              trafDur += count * defSampleDur;
+            } else {
+              for (let s = 0; s < count; s++) {
+                if (c + 4 > tb.end) break;
+                trafDur += dv.getUint32(c, false);
+                c += 4;
+                if (hasSize) c += 4;
+                if (hasFlags) c += 4;
+                if (hasCto) c += 4;
+              }
+            }
+          }
+        }
+
+        if (hasBaseDataOffset) {
+          if (hasFirstTrunOff && firstTrunDataOff >= expectedRelDataOff && firstTrunDataOff <= moofLen + mdatLen) {
+            putU64(dv, baseDataOffsetOff, moofOffset);
+          } else {
+            const shifted = baseDataOffset + extraDelta;
+            const sampleAbs = shifted + (hasFirstTrunOff ? firstTrunDataOff : 0);
+            if (shifted >= 0 && sampleAbs >= mdatPayloadAbs && sampleAbs <= mdatEndAbs) {
+              putU64(dv, baseDataOffsetOff, shifted);
+            } else if (hasFirstTrunOff) {
+              putU64(dv, baseDataOffsetOff, moofOffset);
+              dv.setInt32(firstTrunOffPos, expectedRelDataOff, false);
+            } else {
+              putU64(dv, baseDataOffsetOff, mdatPayloadAbs);
+            }
+          }
+        } else if (hasFirstTrunOff) {
+          if (firstTrunDataOff < expectedRelDataOff || firstTrunDataOff > moofLen + mdatLen) {
+            dv.setInt32(firstTrunOffPos, expectedRelDataOff, false);
+          }
+        }
+
+        const isPrimary = (trackId === initInfo.trackId) || (!hasPrimaryTraf && !recorded);
+        if (isPrimary) {
+          if (trackId === initInfo.trackId) hasPrimaryTraf = true;
+          let baseTime = tfdtBaseTime;
+          if (hasExpectedBaseTime) {
+            if (hasTfdt && tfdtBaseTime !== expectedBaseTime) {
+              if (tfdtVer === 1) {
+                putU64(dv, tfdtOff, expectedBaseTime);
+                baseTime = expectedBaseTime;
+              } else if (expectedBaseTime <= 0xffffffff) {
+                dv.setUint32(tfdtOff, expectedBaseTime >>> 0, false);
+                baseTime = expectedBaseTime;
+              }
+            } else if (!hasTfdt) {
+              baseTime = expectedBaseTime;
+            }
+          } else if (!hasTfdt) {
+            baseTime = 0;
+          }
+          fragBaseTime = baseTime;
+          fragDur = trafDur;
+          recorded = true;
+        }
+      }
+    }
+
+    return {
+      moofOffset,
+      size: moofLen + mdatLen,
+      duration: fragDur,
+      baseTime: fragBaseTime,
+    };
+  }
+
+  async function rewriteDirectFileWithExactSidx(fileHandle, currentWritable, sidxSlotOffset, sidxReserveSize, initInfo, earliestPTS, frags) {
+    let srcFile;
+    if (fileHandle._isFallback && typeof fileHandle._snapshotBlob === 'function') {
+      srcFile = fileHandle._snapshotBlob();
+      if (typeof currentWritable.abort === 'function') await currentWritable.abort();
+    } else {
+      await currentWritable.close();
+      srcFile = await fileHandle.getFile();
+    }
+
+    const sidxSize = 40 + 12 * frags.length;
+    const delta = sidxSize - sidxReserveSize;
+    const updatedFrags = frags.map((f) => ({
+      moofOffset: f.moofOffset + delta,
+      size: f.size,
+      duration: f.duration,
+      baseTime: f.baseTime,
+    }));
+    const sidxBuf = buildGlobalSidx(initInfo.trackId, initInfo.mediaTimescale, earliestPTS, 0, updatedFrags);
+    const mfraBuf = buildMfra(initInfo.trackId, updatedFrags);
+
+    const w = await fileHandle.createWritable();
+    let totalWritten = 0;
+    try {
+      const headChunk = new Uint8Array(await srcFile.slice(0, sidxSlotOffset).arrayBuffer());
+      await w.write(headChunk);
+      totalWritten += headChunk.byteLength;
+
+      await w.write(sidxBuf);
+      totalWritten += sidxBuf.byteLength;
+
+      const copyChunkSize = 2 * 1024 * 1024;
+      for (let i = 0; i < frags.length; i++) {
+        const f = frags[i];
+        const origOff = f.moofOffset;
+        const headRead = Math.min(16, f.size);
+        const hdrU8 = new Uint8Array(await srcFile.slice(origOff, origOff + headRead).arrayBuffer());
+        const hdrDv = new DataView(hdrU8.buffer);
+        let moofSize = hdrDv.getUint32(0, false);
+        if (moofSize === 1 && headRead >= 16) moofSize = getU64(hdrDv, 8);
+        if (moofSize < 8 || moofSize > f.size) throw new Error('重写 sidx 时 moof 长度异常');
+
+        const moofU8 = new Uint8Array(await srcFile.slice(origOff, origOff + moofSize).arrayBuffer());
+        patchMoofTfhdOffsetU8(moofU8, delta);
+        await w.write(moofU8);
+        totalWritten += moofU8.byteLength;
+
+        let remOff = origOff + moofSize;
+        const remEnd = origOff + f.size;
+        while (remOff < remEnd) {
+          const step = Math.min(copyChunkSize, remEnd - remOff);
+          const mdatPart = new Uint8Array(await srcFile.slice(remOff, remOff + step).arrayBuffer());
+          await w.write(mdatPart);
+          totalWritten += mdatPart.byteLength;
+          remOff += step;
+        }
+      }
+
+      await w.write(mfraBuf);
+      totalWritten += mfraBuf.byteLength;
+      await w.close();
+      return totalWritten;
+    } catch (err) {
+      try {
+        if (typeof w.abort === 'function') await w.abort();
+        else await w.close();
+      } catch {}
+      throw err;
+    }
+  }
+
+  async function buildIndexedFmp4Blob(injectedHeaderBuf, sourceBlob, splitPos, mimeType) {
+    const rawHdrU8 = injectedHeaderBuf instanceof Uint8Array ? injectedHeaderBuf : new Uint8Array(injectedHeaderBuf);
+    const rawHdrDv = new DataView(rawHdrU8.buffer, rawHdrU8.byteOffset, rawHdrU8.byteLength);
+    const keepHdrParts = [];
+    let cleanHdrLen = 0;
+    let hPos = 0;
+    while (hPos + 8 <= rawHdrU8.byteLength) {
+      const box = readBoxHdrU8(rawHdrU8, rawHdrDv, hPos, rawHdrU8.byteLength);
+      if (!box) {
+        const rest = rawHdrU8.subarray(hPos);
+        keepHdrParts.push(rest);
+        cleanHdrLen += rest.byteLength;
+        break;
+      }
+      if (
+        box.type !== 'styp' &&
+        box.type !== 'sidx' &&
+        box.type !== 'mfra' &&
+        box.type !== 'prft' &&
+        box.type !== 'emsg'
+      ) {
+        const slice = rawHdrU8.subarray(box.start, box.end);
+        keepHdrParts.push(slice);
+        cleanHdrLen += slice.byteLength;
+      }
+      hPos = box.end;
+    }
+
+    let cleanHeaderU8;
+    if (keepHdrParts.length === 1 && cleanHdrLen === rawHdrU8.byteLength) {
+      cleanHeaderU8 = rawHdrU8.slice();
+    } else {
+      cleanHeaderU8 = new Uint8Array(cleanHdrLen);
+      let cOff = 0;
+      for (let i = 0; i < keepHdrParts.length; i++) {
+        cleanHeaderU8.set(keepHdrParts[i], cOff);
+        cOff += keepHdrParts[i].byteLength;
+      }
+    }
+
+    const initInfo = extractInitIndexInfo(cleanHeaderU8);
+    if (!initInfo.hasMvex) return null;
+
+    const fileSize = sourceBlob.size;
+    const entries = [];
+    let pendingMoof = null;
+    let curOff = splitPos;
+    let loopCnt = 0;
+    let pairCount = 0;
+
+    while (curOff + 8 <= fileSize) {
+      if (++loopCnt % 2000 === 0) await new Promise((r) => setTimeout(r, 0));
+      const hdrSlice = await sourceBlob.slice(curOff, Math.min(curOff + 16, fileSize)).arrayBuffer();
+      if (hdrSlice.byteLength < 8) {
+        entries.push({ kind: 'raw', blob: sourceBlob.slice(curOff), size: fileSize - curOff });
+        break;
+      }
+      const dvH = new DataView(hdrSlice);
+      let sz = dvH.getUint32(0, false);
+      const tp = String.fromCharCode(dvH.getUint8(4), dvH.getUint8(5), dvH.getUint8(6), dvH.getUint8(7));
+      let hdrLen = 8;
+      if (sz === 1) {
+        if (hdrSlice.byteLength < 16) {
+          entries.push({ kind: 'raw', blob: sourceBlob.slice(curOff), size: fileSize - curOff });
+          break;
+        }
+        sz = getU64(dvH, 8);
+        hdrLen = 16;
+      } else if (sz === 0) {
+        sz = fileSize - curOff;
+      }
+      if (sz < hdrLen || curOff + sz > fileSize) {
+        entries.push({ kind: 'raw', blob: sourceBlob.slice(curOff), size: fileSize - curOff });
+        break;
+      }
+
+      if (tp === 'styp' || tp === 'sidx' || tp === 'mfra' || tp === 'free' || tp === 'prft' || tp === 'emsg') {
+      } else if (tp === 'moof') {
+        if (pendingMoof) {
+          entries.push({ kind: 'raw', blob: pendingMoof.u8, size: pendingMoof.u8.byteLength });
+          pendingMoof = null;
+        }
+        const moofU8 = new Uint8Array(await sourceBlob.slice(curOff, curOff + sz).arrayBuffer());
+        pendingMoof = { u8: moofU8, origOff: curOff };
+      } else if (tp === 'mdat' && pendingMoof) {
+        entries.push({
+          kind: 'pair',
+          moofU8: pendingMoof.u8,
+          origMoofOff: pendingMoof.origOff,
+          mdatBlob: sourceBlob.slice(curOff, curOff + sz),
+          mdatLen: sz,
+          mdatHdrLen: hdrLen,
+        });
+        pendingMoof = null;
+        pairCount++;
+      } else {
+        entries.push({ kind: 'raw', blob: sourceBlob.slice(curOff, curOff + sz), size: sz });
+      }
+      curOff += sz;
+    }
+    if (pendingMoof) {
+      entries.push({ kind: 'raw', blob: pendingMoof.u8, size: pendingMoof.u8.byteLength });
+      pendingMoof = null;
+    }
+
+    if (pairCount === 0 || pairCount > 0xffff) return null;
+
+    const sidxSize = 40 + 12 * pairCount;
+    let absOffset = cleanHeaderU8.byteLength + sidxSize;
+    const frags = [];
+    const bodyParts = [];
+    let seqNum = 1;
+    let earliestPTS = 0;
+    let expectedBaseTime = 0;
+    let hasBaseTime = false;
+    let totalMediaDur = 0;
+    let leadingExtraBytes = 0;
+
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i];
+      if (e.kind === 'pair') {
+        const entry = normalizeAndIndexMoofMdat(
+          e.moofU8,
+          e.mdatLen,
+          e.mdatHdrLen,
+          absOffset,
+          seqNum,
+          expectedBaseTime,
+          hasBaseTime,
+          initInfo,
+          absOffset - e.origMoofOff
+        );
+        if (!hasBaseTime) {
+          earliestPTS = entry.baseTime;
+          hasBaseTime = true;
+        }
+        expectedBaseTime = entry.baseTime + entry.duration;
+        totalMediaDur += entry.duration;
+        seqNum++;
+        frags.push(entry);
+        bodyParts.push(e.moofU8, e.mdatBlob);
+        absOffset += e.moofU8.byteLength + e.mdatLen;
+      } else {
+        bodyParts.push(e.blob);
+        if (frags.length > 0) {
+          frags[frags.length - 1].size += e.size;
+        } else {
+          leadingExtraBytes += e.size;
+        }
+        absOffset += e.size;
+      }
+    }
+
+    patchInitDurationsInPlace(cleanHeaderU8, initInfo, totalMediaDur);
+    const sidxBuf = buildGlobalSidx(initInfo.trackId, initInfo.mediaTimescale, earliestPTS, leadingExtraBytes, frags);
+    const mfraBuf = buildMfra(initInfo.trackId, frags);
+    return new Blob([cleanHeaderU8, sidxBuf, ...bodyParts, mfraBuf], { type: mimeType || 'audio/mp4' });
+  }
+
   async function download(track, fileName, { signal, onProgress, threads, concurrent, fileHandle, prepareInit, outputFormat, prepareFlacHeader } = {}) {
     if (track && track.isMv) {
       const helper = await ensureAmFFmpegHelper();
@@ -842,14 +1525,27 @@
             initBuf = await prepareInit(initBuf);
             ctl.signal.throwIfAborted();
           }
-          const delta = initBuf.byteLength - origInitLen;
           const alacMaxFrameOff = alacInfo ? findAlacMaxFrameBytesOffset(initBuf) : -1;
+          const initInfo = extractInitIndexInfo(initBuf);
+          const enableFmp4Index = Boolean(initInfo.hasMvex && track.segments && track.segments.length > 0);
+          const sidxSlotOffset = initBuf.byteLength;
+          const sidxReserveSize = enableFmp4Index ? (40 + 12 * track.segments.length) : 0;
+          const delta = (initBuf.byteLength - origInitLen) + sidxReserveSize;
+
           writable = await fileHandle.createWritable();
-          await writable.write(new Uint8Array(initBuf));
-          totalWritten += initBuf.byteLength;
+          if (enableFmp4Index) {
+            const combinedInit = new Uint8Array(initBuf.byteLength + sidxReserveSize);
+            combinedInit.set(new Uint8Array(initBuf), 0);
+            combinedInit.set(buildFreeBox(sidxReserveSize), initBuf.byteLength);
+            await writable.write(combinedInit);
+            totalWritten += combinedInit.byteLength;
+          } else {
+            await writable.write(new Uint8Array(initBuf));
+            totalWritten += initBuf.byteLength;
+          }
           doneBytes += origInitLen;
           if (onProgress) onProgress(doneBytes, track.size > 0 ? track.size : 0);
-          return { delta, alacInfo, alacMaxFrameOff };
+          return { delta, alacInfo, alacMaxFrameOff, initInfo, enableFmp4Index, sidxSlotOffset, sidxReserveSize };
         })();
 
         let next = 1;
@@ -858,6 +1554,15 @@
         let maxRepairedPkt = 0;
         let writeChain = Promise.resolve();
         const maxWindow = Math.max(4, concurrency * 2);
+
+        const frags = [];
+        let seqNum = 1;
+        let earliestPTS = 0;
+        let expectedBaseTime = 0;
+        let hasBaseTime = false;
+        let totalMediaDur = 0;
+        let leadingExtraBytes = 0;
+        let pendingMoofU8 = null;
 
         const waitWindow = async (idx) => {
           while (idx - nextWriteIdx >= maxWindow) {
@@ -875,6 +1580,7 @@
 
         const enqueueFlush = () => {
           writeChain = writeChain.then(async () => {
+            const initMetaNow = await initReadyPromise;
             while (readyMap.has(nextWriteIdx)) {
               ctl.signal.throwIfAborted();
               const item = readyMap.get(nextWriteIdx);
@@ -888,6 +1594,98 @@
                 if (flacBuf.byteLength > 0) {
                   await writable.write(new Uint8Array(flacBuf));
                   totalWritten += flacBuf.byteLength;
+                }
+              } else if (initMetaNow.enableFmp4Index) {
+                const chunkU8 = new Uint8Array(chunkBuf);
+                const chunkDv = new DataView(chunkU8.buffer, chunkU8.byteOffset, chunkU8.byteLength);
+                const outParts = [];
+                let batchLen = 0;
+                const pushPart = (u8Slice) => {
+                  outParts.push(u8Slice);
+                  batchLen += u8Slice.byteLength;
+                };
+                let pos = 0;
+                while (pos + 8 <= chunkU8.byteLength) {
+                  const box = readBoxHdrU8(chunkU8, chunkDv, pos, chunkU8.byteLength);
+                  if (!box) {
+                    const tail = chunkU8.subarray(pos);
+                    pushPart(tail);
+                    if (frags.length > 0) frags[frags.length - 1].size += tail.byteLength;
+                    else leadingExtraBytes += tail.byteLength;
+                    break;
+                  }
+                  if (
+                    box.type === 'styp' ||
+                    box.type === 'sidx' ||
+                    box.type === 'mfra' ||
+                    box.type === 'free' ||
+                    box.type === 'prft' ||
+                    box.type === 'emsg'
+                  ) {
+                    extraDelta -= box.end - box.start;
+                  } else if (box.type === 'moof') {
+                    if (pendingMoofU8) {
+                      pushPart(pendingMoofU8);
+                      pendingMoofU8 = null;
+                    }
+                    pendingMoofU8 = chunkU8.subarray(box.start, box.end);
+                  } else if (box.type === 'mdat') {
+                    const mdatSlice = chunkU8.subarray(box.start, box.end);
+                    if (pendingMoofU8) {
+                      const entry = normalizeAndIndexMoofMdat(
+                        pendingMoofU8,
+                        mdatSlice.byteLength,
+                        box.dataStart - box.start,
+                        totalWritten + batchLen,
+                        seqNum,
+                        expectedBaseTime,
+                        hasBaseTime,
+                        initMetaNow.initInfo,
+                        extraDelta
+                      );
+                      if (!hasBaseTime) {
+                        earliestPTS = entry.baseTime;
+                        hasBaseTime = true;
+                      }
+                      expectedBaseTime = entry.baseTime + entry.duration;
+                      totalMediaDur += entry.duration;
+                      seqNum++;
+                      frags.push(entry);
+                      pushPart(pendingMoofU8);
+                      pushPart(mdatSlice);
+                      pendingMoofU8 = null;
+                    } else {
+                      pushPart(mdatSlice);
+                      if (frags.length > 0) frags[frags.length - 1].size += mdatSlice.byteLength;
+                      else leadingExtraBytes += mdatSlice.byteLength;
+                    }
+                  } else {
+                    const boxSlice = chunkU8.subarray(box.start, box.end);
+                    pushPart(boxSlice);
+                    if (frags.length > 0) frags[frags.length - 1].size += boxSlice.byteLength;
+                    else leadingExtraBytes += boxSlice.byteLength;
+                  }
+                  pos = box.end;
+                }
+                if (pendingMoofU8) {
+                  pendingMoofU8 = pendingMoofU8.slice();
+                }
+                if (outParts.length === 1) {
+                  await writable.write(outParts[0]);
+                  totalWritten += batchLen;
+                } else if (outParts.length > 1) {
+                  const merged = new Uint8Array(batchLen);
+                  let mOff = 0;
+                  for (let p = 0; p < outParts.length; p++) {
+                    merged.set(outParts[p], mOff);
+                    mOff += outParts[p].byteLength;
+                  }
+                  await writable.write(merged);
+                  totalWritten += batchLen;
+                }
+                extraDelta += item.extraDelta || 0;
+                if ((item.maxRepairedSz || 0) > maxRepairedPkt) {
+                  maxRepairedPkt = item.maxRepairedSz;
                 }
               } else {
                 const chunkU8 = new Uint8Array(chunkBuf);
@@ -939,26 +1737,76 @@
         ]);
         enqueueFlush();
         await writeChain;
+        if (pendingMoofU8) {
+          await writable.write(pendingMoofU8);
+          totalWritten += pendingMoofU8.byteLength;
+          pendingMoofU8 = null;
+        }
+        let writableClosed = false;
         if (isFlacMode && flacWorker) {
           const finalStreamInfo = await flacWorker.call('flac-finish');
           await writable.write({ type: 'write', position: 8, data: new Uint8Array(finalStreamInfo) });
           releaseFileWorker(flacWorker);
           flacWorker = null;
-        } else if (
-          !isFlacMode &&
-          initMeta &&
-          initMeta.alacInfo &&
-          initMeta.alacMaxFrameOff >= 0 &&
-          maxRepairedPkt > 0 &&
-          initMeta.alacInfo.maxFrameBytes > 0 &&
-          maxRepairedPkt > initMeta.alacInfo.maxFrameBytes
-        ) {
-          const szBuf = new Uint8Array(4);
-          new DataView(szBuf.buffer).setUint32(0, maxRepairedPkt >>> 0, false);
-          await writable.write({ type: 'write', position: initMeta.alacMaxFrameOff, data: szBuf });
+        } else if (!isFlacMode && initMeta) {
+          if (
+            initMeta.alacInfo &&
+            initMeta.alacMaxFrameOff >= 0 &&
+            maxRepairedPkt > 0 &&
+            initMeta.alacInfo.maxFrameBytes > 0 &&
+            maxRepairedPkt > initMeta.alacInfo.maxFrameBytes
+          ) {
+            const szBuf = new Uint8Array(4);
+            new DataView(szBuf.buffer).setUint32(0, maxRepairedPkt >>> 0, false);
+            await writable.write({ type: 'write', position: initMeta.alacMaxFrameOff, data: szBuf });
+          }
+
+          if (initMeta.enableFmp4Index && frags.length > 0) {
+            await patchInitDurationsWritable(writable, initMeta.initInfo, totalMediaDur);
+            if (frags.length <= 0xffff) {
+              const sidxSize = 40 + 12 * frags.length;
+              const rem = initMeta.sidxReserveSize - sidxSize;
+              if (rem === 0 || rem >= 8) {
+                const firstOff = rem + leadingExtraBytes;
+                const sidxBuf = buildGlobalSidx(
+                  initMeta.initInfo.trackId,
+                  initMeta.initInfo.mediaTimescale,
+                  earliestPTS,
+                  firstOff,
+                  frags
+                );
+                if (rem >= 8) {
+                  const slotBuf = new Uint8Array(initMeta.sidxReserveSize);
+                  slotBuf.set(sidxBuf, 0);
+                  slotBuf.set(buildFreeBox(rem), sidxBuf.byteLength);
+                  await writable.write({ type: 'write', position: initMeta.sidxSlotOffset, data: slotBuf });
+                } else {
+                  await writable.write({ type: 'write', position: initMeta.sidxSlotOffset, data: sidxBuf });
+                }
+                const mfraBuf = buildMfra(initMeta.initInfo.trackId, frags);
+                await writable.write({ type: 'write', position: totalWritten, data: mfraBuf });
+                totalWritten += mfraBuf.byteLength;
+              } else {
+                const curW = writable;
+                writable = null;
+                writableClosed = true;
+                totalWritten = await rewriteDirectFileWithExactSidx(
+                  fileHandle,
+                  curW,
+                  initMeta.sidxSlotOffset,
+                  initMeta.sidxReserveSize,
+                  initMeta.initInfo,
+                  earliestPTS,
+                  frags
+                );
+              }
+            }
+          }
         }
-        await writable.close();
-        writable = null;
+        if (!writableClosed && writable) {
+          await writable.close();
+          writable = null;
+        }
         return { storage: 'direct', size: totalWritten };
       } catch (err) {
         ctl.abort(err);
@@ -1167,5 +2015,13 @@
     opfsSupported,
     supported,
     clearKeyCache: () => templates.clear(),
+    fmp4Index: {
+      buildGlobalSidx,
+      buildMfra,
+      buildFreeBox,
+      extractInitIndexInfo,
+      normalizeAndIndexMoofMdat,
+      buildIndexedFmp4Blob,
+    },
   };
 })(typeof window !== 'undefined' ? window : globalThis);

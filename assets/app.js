@@ -1,4 +1,4 @@
-import * as api from './api.js';
+import * as api from './api.js?v=0.0.2';
 import * as ui from './ui.js';
 import * as state from './state.js';
 import * as modals from './modals.js';

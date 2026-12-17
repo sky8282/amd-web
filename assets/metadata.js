@@ -152,14 +152,15 @@ function injectMp4FreeformTags(buffer, metaObj, coverBuf, baseOffset = 0, coverK
         }
         if (hasAudio && !hasVideo) {
             const newFtyp = new Uint8Array([
-                0, 0, 0, 32,
+                0, 0, 0, 36,
                 0x66, 0x74, 0x79, 0x70,
                 0x4d, 0x34, 0x41, 0x20,
                 0, 0, 0, 1,
                 0x4d, 0x34, 0x41, 0x20,
                 0x6d, 0x70, 0x34, 0x32,
                 0x69, 0x73, 0x6f, 0x6d,
-                0x69, 0x73, 0x6f, 0x35
+                0x69, 0x73, 0x6f, 0x35,
+                0x69, 0x73, 0x6f, 0x36
             ]);
             const oldFtypLen = ftypBox.end - ftypBox.offset;
             let sameFtyp = oldFtypLen === newFtyp.byteLength;
@@ -402,6 +403,101 @@ function injectMp4FreeformTags(buffer, metaObj, coverBuf, baseOffset = 0, coverK
         return injectMp4FreeformTags(newBuffer.buffer, metaObj, coverBuf, baseOffset, coverKey);
     }
 
+    const mvexForMehd = moovBoxes.find(b => b.type === 'mvex');
+    if (mvexForMehd && !readBoxes(mvexForMehd.payload, mvexForMehd.end).find(b => b.type === 'mehd')) {
+        const mehdBuf = new Uint8Array(20);
+        const mehdDv = new DataView(mehdBuf.buffer);
+        mehdDv.setUint32(0, 20, false);
+        mehdBuf.set([0x6d, 0x65, 0x68, 0x64], 4);
+        mehdBuf[8] = 1;
+        const mehdDelta = 20;
+
+        dv.setUint32(mvexForMehd.offset, mvexForMehd.size + mehdDelta, false);
+        dv.setUint32(moov.offset, moov.size + mehdDelta, false);
+
+        const shiftOffsetsForMehd = (start, end) => {
+            const containerTypes = new Set(['trak', 'mdia', 'minf', 'stbl']);
+            for (const b of readBoxes(start, end)) {
+                if (containerTypes.has(b.type)) {
+                    shiftOffsetsForMehd(b.payload, b.end);
+                } else if (b.type === 'stco') {
+                    const count = dv.getUint32(b.payload + 4, false);
+                    for (let i = 0; i < count; i++) {
+                        const offPos = b.payload + 8 + i * 4;
+                        if (offPos + 4 <= b.end) {
+                            const oldVal = dv.getUint32(offPos, false);
+                            if (oldVal >= baseOffset + mvexForMehd.payload) {
+                                dv.setUint32(offPos, oldVal + mehdDelta, false);
+                            }
+                        }
+                    }
+                } else if (b.type === 'co64') {
+                    const count = dv.getUint32(b.payload + 4, false);
+                    for (let i = 0; i < count; i++) {
+                        const offPos = b.payload + 8 + i * 8;
+                        if (offPos + 8 <= b.end) {
+                            const hi = dv.getUint32(offPos, false);
+                            const lo = dv.getUint32(offPos + 4, false);
+                            const oldVal = hi * 4294967296 + lo;
+                            if (oldVal >= baseOffset + mvexForMehd.payload) {
+                                const newVal = oldVal + mehdDelta;
+                                dv.setUint32(offPos, Math.floor(newVal / 4294967296), false);
+                                dv.setUint32(offPos + 4, newVal >>> 0, false);
+                            }
+                        }
+                    }
+                }
+            }
+        };
+        shiftOffsetsForMehd(moov.payload, moov.end);
+
+        const newBuffer = new Uint8Array(u8.byteLength + mehdDelta);
+        newBuffer.set(u8.subarray(0, mvexForMehd.payload), 0);
+        newBuffer.set(mehdBuf, mvexForMehd.payload);
+        newBuffer.set(u8.subarray(mvexForMehd.payload), mvexForMehd.payload + mehdDelta);
+
+        const newDv = new DataView(newBuffer.buffer);
+        const newReadBoxes = (start, end) => {
+            const list = [];
+            let pos = start;
+            while (pos + 8 <= end) {
+                let sz = newDv.getUint32(pos, false);
+                const tp = String.fromCharCode(newBuffer[pos + 4], newBuffer[pos + 5], newBuffer[pos + 6], newBuffer[pos + 7]);
+                let hdr = 8;
+                if (sz === 1) {
+                    if (pos + 16 > end) break;
+                    sz = newDv.getUint32(pos + 8, false) * 4294967296 + newDv.getUint32(pos + 12, false);
+                    hdr = 16;
+                } else if (sz === 0) {
+                    sz = end - pos;
+                }
+                if (sz < hdr || pos + sz > end) break;
+                list.push({ type: tp, offset: pos, size: sz, payload: pos + hdr, end: pos + sz });
+                pos += sz;
+            }
+            return list;
+        };
+
+        for (const moof of newReadBoxes(0, newBuffer.byteLength).filter(b => b.type === 'moof')) {
+            for (const traf of newReadBoxes(moof.payload, moof.end).filter(b => b.type === 'traf')) {
+                const tfhd = newReadBoxes(traf.payload, traf.end).find(b => b.type === 'tfhd');
+                if (tfhd) {
+                    const flags = newDv.getUint32(tfhd.payload, false) & 0xFFFFFF;
+                    if (flags & 0x000001) {
+                        const p = tfhd.payload + 8;
+                        const hi = newDv.getUint32(p, false);
+                        const lo = newDv.getUint32(p + 4, false);
+                        const val = hi * 4294967296 + lo + mehdDelta;
+                        newDv.setUint32(p, Math.floor(val / 4294967296), false);
+                        newDv.setUint32(p + 4, val >>> 0, false);
+                    }
+                }
+            }
+        }
+
+        return injectMp4FreeformTags(newBuffer.buffer, metaObj, coverBuf, baseOffset, coverKey);
+    }
+
     if (metaObj.durationInMillis) {
         const mvhd = readBoxes(moov.payload, moov.end).find(b => b.type === 'mvhd');
         let globalTs = 1000;
@@ -494,6 +590,13 @@ function injectMp4FreeformTags(buffer, metaObj, coverBuf, baseOffset = 0, coverK
         atoms.push(buildAtom('cprt', enc.encode(metaObj.copyright)));
     }
     if (metaObj.comment || metaObj.description) atoms.push(buildAtom('\xA9cmt', enc.encode(metaObj.comment || metaObj.description)));
+    if (metaObj.description) {
+        const descStr = String(metaObj.description);
+        const descChars = Array.from(descStr);
+        const shortDesc = descChars.length > 255 ? descChars.slice(0, 255).join('') : descStr;
+        atoms.push(buildAtom('desc', enc.encode(shortDesc)));
+        atoms.push(buildAtom('ldes', enc.encode(descStr)));
+    }
     if (metaObj.lyrics) atoms.push(buildAtom('\xA9lyr', enc.encode(metaObj.lyrics)));
     if (metaObj.recordLabel) atoms.push(buildMp4FreeformAtom('recordLabel', metaObj.recordLabel));
     if (metaObj.audioLocale) atoms.push(buildMp4FreeformAtom('audioLocale', metaObj.audioLocale));
@@ -527,6 +630,12 @@ function injectMp4FreeformTags(buffer, metaObj, coverBuf, baseOffset = 0, coverK
         atoms.push(buildMp4FreeformAtom('explicit', 'true'));
         atoms.push(buildMp4FreeformAtom('parentalWarning', 'true'));
         atoms.push(buildMp4FreeformAtom('rtng', '1'));
+    }
+    if (metaObj.mediaType > 0) {
+        atoms.push(buildAtom('stik', new Uint8Array([metaObj.mediaType]), 21));
+    }
+    if (metaObj.hdVideo > 0) {
+        atoms.push(buildAtom('hdvd', new Uint8Array([metaObj.hdVideo]), 21));
     }
 
     if (atoms.length === 0) {
