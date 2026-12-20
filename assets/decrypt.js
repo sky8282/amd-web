@@ -837,36 +837,6 @@
     return buf;
   }
 
-  function buildMfra(trackId, frags) {
-    const tfraSize = 24 + 19 * frags.length;
-    const mfroSize = 16;
-    const mfraSize = 8 + tfraSize + mfroSize;
-    const buf = new Uint8Array(mfraSize);
-    const dv = new DataView(buf.buffer);
-    dv.setUint32(0, mfraSize >>> 0, false);
-    buf.set([0x6d, 0x66, 0x72, 0x61], 4);
-    let off = 8;
-    dv.setUint32(off, tfraSize >>> 0, false);
-    buf.set([0x74, 0x66, 0x72, 0x61], off + 4);
-    buf[off + 8] = 1;
-    dv.setUint32(off + 12, trackId >>> 0, false);
-    dv.setUint32(off + 20, frags.length >>> 0, false);
-    off += 24;
-    for (let i = 0; i < frags.length; i++) {
-      const f = frags[i];
-      putU64(dv, off, f.baseTime);
-      putU64(dv, off + 8, f.moofOffset);
-      buf[off + 16] = 1;
-      buf[off + 17] = 1;
-      buf[off + 18] = 1;
-      off += 19;
-    }
-    dv.setUint32(off, mfroSize >>> 0, false);
-    buf.set([0x6d, 0x66, 0x72, 0x6f], off + 4);
-    dv.setUint32(off + 12, mfraSize >>> 0, false);
-    return buf;
-  }
-
   function extractInitIndexInfo(initBufOrU8) {
     const u8 = initBufOrU8 instanceof Uint8Array ? initBufOrU8 : new Uint8Array(initBufOrU8);
     const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
@@ -1233,14 +1203,7 @@
 
     const sidxSize = 40 + 12 * frags.length;
     const delta = sidxSize - sidxReserveSize;
-    const updatedFrags = frags.map((f) => ({
-      moofOffset: f.moofOffset + delta,
-      size: f.size,
-      duration: f.duration,
-      baseTime: f.baseTime,
-    }));
-    const sidxBuf = buildGlobalSidx(initInfo.trackId, initInfo.mediaTimescale, earliestPTS, 0, updatedFrags);
-    const mfraBuf = buildMfra(initInfo.trackId, updatedFrags);
+    const sidxBuf = buildGlobalSidx(initInfo.trackId, initInfo.mediaTimescale, earliestPTS, 0, frags);
 
     const w = await fileHandle.createWritable();
     let totalWritten = 0;
@@ -1279,8 +1242,6 @@
         }
       }
 
-      await w.write(mfraBuf);
-      totalWritten += mfraBuf.byteLength;
       await w.close();
       return totalWritten;
     } catch (err) {
@@ -1447,8 +1408,7 @@
 
     patchInitDurationsInPlace(cleanHeaderU8, initInfo, totalMediaDur);
     const sidxBuf = buildGlobalSidx(initInfo.trackId, initInfo.mediaTimescale, earliestPTS, leadingExtraBytes, frags);
-    const mfraBuf = buildMfra(initInfo.trackId, frags);
-    return new Blob([cleanHeaderU8, sidxBuf, ...bodyParts, mfraBuf], { type: mimeType || 'audio/mp4' });
+    return new Blob([cleanHeaderU8, sidxBuf, ...bodyParts], { type: mimeType || 'audio/mp4' });
   }
 
   async function download(track, fileName, { signal, onProgress, threads, concurrent, fileHandle, prepareInit, outputFormat, prepareFlacHeader } = {}) {
@@ -1783,9 +1743,6 @@
                 } else {
                   await writable.write({ type: 'write', position: initMeta.sidxSlotOffset, data: sidxBuf });
                 }
-                const mfraBuf = buildMfra(initMeta.initInfo.trackId, frags);
-                await writable.write({ type: 'write', position: totalWritten, data: mfraBuf });
-                totalWritten += mfraBuf.byteLength;
               } else {
                 const curW = writable;
                 writable = null;
@@ -2017,7 +1974,6 @@
     clearKeyCache: () => templates.clear(),
     fmp4Index: {
       buildGlobalSidx,
-      buildMfra,
       buildFreeBox,
       extractInitIndexInfo,
       normalizeAndIndexMoofMdat,
