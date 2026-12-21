@@ -263,45 +263,121 @@ function injectMp4FreeformTags(buffer, metaObj, coverBuf, baseOffset = 0, coverK
         }
     }
 
+    const writeBoxSize = (b, newSize) => {
+        if (b.payload - b.offset === 16) {
+            dv.setUint32(b.offset + 8, Math.floor(newSize / 4294967296) >>> 0, false);
+            dv.setUint32(b.offset + 12, newSize >>> 0, false);
+        } else {
+            dv.setUint32(b.offset, newSize >>> 0, false);
+        }
+    };
+
+    const sampleEntryChildOffset = (entry, isVideo) => {
+        if (isVideo) return 78;
+        if (entry.payload + 10 <= entry.end) {
+            const ver = dv.getUint16(entry.payload + 8, false);
+            if (ver === 1) return 44;
+            if (ver === 2) return 64;
+        }
+        return 28;
+    };
+
+    const collectEntryFreeRegions = (entry, isVideo) => {
+        const start = entry.payload + sampleEntryChildOffset(entry, isVideo);
+        if (start >= entry.end) return { regs: [], removed: 0 };
+        const children = readBoxes(start, entry.end);
+        if (children.length === 0 || children[children.length - 1].end !== entry.end) {
+            return { regs: [], removed: 0 };
+        }
+        const regs = [];
+        let removed = 0;
+        for (const c of children) {
+            if (c.type === 'free') {
+                regs.push({ start: c.offset, end: c.end });
+                removed += c.end - c.offset;
+            }
+        }
+        return { regs, removed };
+    };
+
     let stsdDelta = 0;
+    let stsdMerged = false;
     let removeRegions = [];
     const trakListDefrag = moovBoxes.filter(b => b.type === 'trak');
     for (const trak of trakListDefrag) {
         const mdia = readBoxes(trak.payload, trak.end).find(b => b.type === 'mdia');
         if (!mdia) continue;
-        const minf = readBoxes(mdia.payload, mdia.end).find(b => b.type === 'minf');
+        const mdiaChildren = readBoxes(mdia.payload, mdia.end);
+        let isAudio = false;
+        let isVideo = false;
+        const hdlr = mdiaChildren.find(b => b.type === 'hdlr');
+        if (hdlr && hdlr.payload + 12 <= hdlr.end) {
+            const ht = String.fromCharCode(
+                u8[hdlr.payload + 8],
+                u8[hdlr.payload + 9],
+                u8[hdlr.payload + 10],
+                u8[hdlr.payload + 11]
+            );
+            if (ht === 'soun') isAudio = true;
+            else if (ht === 'vide') isVideo = true;
+        }
+        const minf = mdiaChildren.find(b => b.type === 'minf');
         if (!minf) continue;
         const stbl = readBoxes(minf.payload, minf.end).find(b => b.type === 'stbl');
         if (!stbl) continue;
         const stsd = readBoxes(stbl.payload, stbl.end).find(b => b.type === 'stsd');
-        if (stsd) {
+        if (stsd && stsd.payload + 8 <= stsd.end) {
             const entryCount = dv.getUint32(stsd.payload + 4, false);
-            if (entryCount > 1) {
-                const entries = readBoxes(stsd.payload + 8, stsd.end);
-                if (entries.length > 1) {
-                    const firstEntry = entries[0];
-                    const secondEntry = entries[1];
-                    const isSameSize = firstEntry.size === secondEntry.size;
-                    const isSameType = firstEntry.type === secondEntry.type;
-                    if (isSameSize && isSameType) {
-                        dv.setUint32(stsd.payload + 4, 1, false);
-                        const removedSize = stsd.end - secondEntry.offset;
-                        stsdDelta -= removedSize;
-                        removeRegions.push({ start: secondEntry.offset, end: stsd.end });
-                        
-                        dv.setUint32(stsd.offset, stsd.size - removedSize, false);
-                        dv.setUint32(stbl.offset, stbl.size - removedSize, false);
-                        dv.setUint32(minf.offset, minf.size - removedSize, false);
-                        dv.setUint32(mdia.offset, mdia.size - removedSize, false);
-                        dv.setUint32(trak.offset, trak.size - removedSize, false);
+            const entries = readBoxes(stsd.payload + 8, stsd.end);
+            let stsdRemoved = 0;
+            let mergedThis = false;
+
+            if (entryCount > 1 && entries.length > 1) {
+                const firstEntry = entries[0];
+                const secondEntry = entries[1];
+                const firstRes = (isAudio || isVideo) ? collectEntryFreeRegions(firstEntry, isVideo) : { regs: [], removed: 0 };
+                const secondRes = (isAudio || isVideo) ? collectEntryFreeRegions(secondEntry, isVideo) : { regs: [], removed: 0 };
+                if (
+                    firstEntry.type === secondEntry.type &&
+                    (firstEntry.size - firstRes.removed) === (secondEntry.size - secondRes.removed)
+                ) {
+                    mergedThis = true;
+                    stsdMerged = true;
+                    dv.setUint32(stsd.payload + 4, 1, false);
+                    if (firstRes.removed > 0) {
+                        removeRegions.push(...firstRes.regs);
+                        writeBoxSize(firstEntry, firstEntry.size - firstRes.removed);
+                        stsdRemoved += firstRes.removed;
+                    }
+                    removeRegions.push({ start: secondEntry.offset, end: stsd.end });
+                    stsdRemoved += stsd.end - secondEntry.offset;
+                }
+            }
+
+            if (!mergedThis && (isAudio || isVideo)) {
+                for (const eb of entries) {
+                    const res = collectEntryFreeRegions(eb, isVideo);
+                    if (res.removed > 0) {
+                        removeRegions.push(...res.regs);
+                        writeBoxSize(eb, eb.size - res.removed);
+                        stsdRemoved += res.removed;
                     }
                 }
+            }
+
+            if (stsdRemoved > 0) {
+                writeBoxSize(stsd, stsd.size - stsdRemoved);
+                writeBoxSize(stbl, stbl.size - stsdRemoved);
+                writeBoxSize(minf, minf.size - stsdRemoved);
+                writeBoxSize(mdia, mdia.size - stsdRemoved);
+                writeBoxSize(trak, trak.size - stsdRemoved);
+                stsdDelta -= stsdRemoved;
             }
         }
     }
 
     if (stsdDelta < 0) {
-        dv.setUint32(moov.offset, moov.size + stsdDelta, false);
+        writeBoxSize(moov, moov.size + stsdDelta);
         const newBuffer = new Uint8Array(u8.byteLength + stsdDelta);
         let destOffset = 0;
         let srcOffset = 0;
@@ -346,9 +422,9 @@ function injectMp4FreeformTags(buffer, metaObj, coverBuf, baseOffset = 0, coverK
                 const tfhd = newReadBoxes(traf.payload, traf.end).find(b => b.type === 'tfhd');
                 if (tfhd) {
                     const flags = newDv.getUint32(tfhd.payload, false) & 0xFFFFFF;
-                    let p = tfhd.payload + 4; 
-                    p += 4; 
-                    if (flags & 0x000001) { 
+                    let p = tfhd.payload + 4;
+                    p += 4;
+                    if (flags & 0x000001) {
                         const hi = newDv.getUint32(p, false);
                         const lo = newDv.getUint32(p + 4, false);
                         let val = hi * 4294967296 + lo;
@@ -357,7 +433,7 @@ function injectMp4FreeformTags(buffer, metaObj, coverBuf, baseOffset = 0, coverK
                         newDv.setUint32(p + 4, val >>> 0, false);
                         p += 8;
                     }
-                    if (flags & 0x000002) { 
+                    if (stsdMerged && (flags & 0x000002)) {
                         newDv.setUint32(p, 1, false);
                     }
                 }
