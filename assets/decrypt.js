@@ -1726,23 +1726,15 @@
             if (frags.length <= 0xffff) {
               const sidxSize = 40 + 12 * frags.length;
               const rem = initMeta.sidxReserveSize - sidxSize;
-              if (rem === 0 || rem >= 8) {
-                const firstOff = rem + leadingExtraBytes;
+              if (rem === 0) {
                 const sidxBuf = buildGlobalSidx(
                   initMeta.initInfo.trackId,
                   initMeta.initInfo.mediaTimescale,
                   earliestPTS,
-                  firstOff,
+                  leadingExtraBytes,
                   frags
                 );
-                if (rem >= 8) {
-                  const slotBuf = new Uint8Array(initMeta.sidxReserveSize);
-                  slotBuf.set(sidxBuf, 0);
-                  slotBuf.set(buildFreeBox(rem), sidxBuf.byteLength);
-                  await writable.write({ type: 'write', position: initMeta.sidxSlotOffset, data: slotBuf });
-                } else {
-                  await writable.write({ type: 'write', position: initMeta.sidxSlotOffset, data: sidxBuf });
-                }
+                await writable.write({ type: 'write', position: initMeta.sidxSlotOffset, data: sidxBuf });
               } else {
                 const curW = writable;
                 writable = null;

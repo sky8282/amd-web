@@ -1070,6 +1070,7 @@ async function downloadSingleTrackInternal(item, trackData, trackTitle, dlUrl, p
         else if (codecStr.includes('AAC') || codecStr.includes('MP4A')) codecStr = 'AAC';
     }
     const isFlacTarget = !isVideo && convertFlacEnabled && codecStr === 'ALAC';
+    const isAtmosTrack = !isVideo && (codecStr === 'ATMOS' || codecStr.includes('EC-3') || codecStr.includes('EC3'));
     const displayCodecStr = isFlacTarget ? 'FLAC' : codecStr;
     
     const trackFmt = document.getElementById('set_track_format')?.value || "{disc}-{track}. {title}";
@@ -1181,6 +1182,9 @@ async function downloadSingleTrackInternal(item, trackData, trackTitle, dlUrl, p
         .split('/')
         .map(safeStr)
         .filter(Boolean);
+    if (isAtmosTrack && folderParts.length > 0 && !folderParts[folderParts.length - 1].startsWith('AC3 - ')) {
+        folderParts[folderParts.length - 1] = 'AC3 - ' + folderParts[folderParts.length - 1];
+    }
         
     for (const part of folderParts) {
         targetDirHandle = await getSubDir(targetDirHandle, part);
@@ -1510,7 +1514,13 @@ async function downloadSingleTrackInternal(item, trackData, trackTitle, dlUrl, p
                 metaObj.work = workStr && composerStr ? `${workStr} (${composerStr})` : workStr;
                 metaObj.movement = trackData.movementName || item.movementName || '';
             }
-            if (document.getElementById('meta_album')?.checked !== false) metaObj.album = isCurrentStationReq ? (item.name || item.title || '未知电台') : (trackData.album || item.album || item.name || item.fullTitle);
+            if (document.getElementById('meta_album')?.checked !== false) {
+                let metaAlbum = isCurrentStationReq ? (item.name || item.title || '未知电台') : (trackData.album || item.album || item.name || item.fullTitle);
+                if (isAtmosTrack && metaAlbum && !metaAlbum.startsWith('AC3 - ')) {
+                    metaAlbum = 'AC3 - ' + metaAlbum;
+                }
+                metaObj.album = metaAlbum;
+            }
             if (document.getElementById('meta_track')?.checked !== false) {
                 metaObj.trackNumber = trackData.trackNumber || trackData.track_number || 1;
                 metaObj.totalTracks = calcTotalTracks;
@@ -2433,6 +2443,9 @@ export async function startAlbumBrowserDownload(item, buttonElement, quality = '
                     .split('/')
                     .map(safeStr)
                     .filter(Boolean);
+                if (quality === 'atmos' && folderParts.length > 0 && !folderParts[folderParts.length - 1].startsWith('AC3 - ')) {
+                    folderParts[folderParts.length - 1] = 'AC3 - ' + folderParts[folderParts.length - 1];
+                }
                 
                 let currentDir = rootDirHandle;
                 for (const part of folderParts) {
